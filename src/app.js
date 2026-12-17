@@ -9,7 +9,7 @@ import { allComics, putComic, deleteComic, fileKey, requestPersistence } from '.
 import { Reader } from './reader.js';
 import { dlog, now, ms } from './debug.js';
 
-const BUILD = '3 (17.12.2026)';
+const BUILD = '4 (17.12.2026)';
 const $ = sel => document.querySelector(sel);
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -82,20 +82,56 @@ function visibleComics() {
   return list.sort(by);
 }
 
-function groupHeader(name, count, key) {
+const comicsN = n => `${n} ${n === 1 ? 'Comic' : 'Comics'}`;
+const isRead = c => c.lastRead > 0 && c.page >= c.pages - 1;
+
+async function setGroupRead(list, read) {
+  const t = Date.now();
+  for (const c of list) {
+    if (read) { c.page = Math.max(0, c.pages - 1); c.lastRead = c.lastRead || t; }
+    else { c.page = 0; c.lastRead = 0; }
+  }
+  await Promise.all(list.map(c => putComic(c).catch(() => {})));
+  render();
+}
+
+// Kopfzeile einer Gruppe: Ein-/Ausklappen und (bei echten Gruppen) alle Comics als gelesen/ungelesen markieren
+function groupHeader(name, list, key, { markable = true } = {}) {
+  const wrap = document.createElement('div');
+  wrap.className = 'group-head';
+
   const h = document.createElement('button');
   h.type = 'button';
   h.className = 'group-title';
   h.setAttribute('aria-expanded', String(!collapsed.has(key)));
   h.innerHTML = '<span class="chev" aria-hidden="true">▾</span><span class="name"></span><span class="count"></span>';
   h.querySelector('.name').textContent = name;
-  h.querySelector('.count').textContent = count;
+  h.querySelector('.count').textContent = list.length;
   h.addEventListener('click', () => {
     if (collapsed.has(key)) collapsed.delete(key); else collapsed.add(key);
     localStorage.setItem('cr.collapsed', JSON.stringify([...collapsed]));
     render();
   });
-  return h;
+  wrap.append(h);
+
+  if (markable) {
+    const unread = list.filter(c => !isRead(c));
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'group-action';
+    b.textContent = unread.length ? 'Alle gelesen' : 'Alle ungelesen';
+    b.setAttribute('aria-label', unread.length
+      ? `${name}: ${comicsN(unread.length)} als gelesen markieren`
+      : `${name}: alle Comics als ungelesen markieren`);
+    b.addEventListener('click', () => {
+      const msg = unread.length
+        ? `${comicsN(unread.length)} in „${name}“ als gelesen markieren?`
+        : `${comicsN(list.length)} in „${name}“ als ungelesen zurücksetzen? Der Lesefortschritt geht dabei verloren.`;
+      if (confirm(msg)) setGroupRead(unread.length ? unread : list, !!unread.length);
+    });
+    wrap.append(b);
+  }
+  return wrap;
 }
 
 function render() {
@@ -112,7 +148,7 @@ function render() {
       const reading = comics.filter(c => c.lastRead && c.page < c.pages - 1)
         .sort((a, b) => b.lastRead - a.lastRead).slice(0, 8);
       if (reading.length) {
-        nodes.push(groupHeader('Weiterlesen', reading.length, '\u0000reading'));
+        nodes.push(groupHeader('Weiterlesen', reading, '\u0000reading', { markable: false }));
         if (!collapsed.has('\u0000reading')) nodes.push(...reading.map(card));
       }
     }
@@ -125,7 +161,7 @@ function render() {
     const names = [...groups.keys()].sort((a, b) =>
       (a === 'Ohne Ordner') - (b === 'Ohne Ordner') || collator.compare(a, b));
     for (const g of names) {
-      nodes.push(groupHeader(g, groups.get(g).length, g));
+      nodes.push(groupHeader(g, groups.get(g), g));
       if (!collapsed.has(g)) nodes.push(...groups.get(g).map(card));
     }
     grid.replaceChildren(...nodes);
