@@ -13,7 +13,7 @@ import { el } from './dom.js';
 import { icon } from './icons.js';
 import { BACKUP_NAME, BACKUP_RE, buildBackup, fingerprint, parseBackup, mergeBackup } from './backup.js';
 
-const BUILD = '19 (17.12.2026)';
+const BUILD = '20 (17.12.2026)';
 const $ = sel => document.querySelector(sel);
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -29,7 +29,7 @@ const COMIC_RE = /\.(cbz|cbr|zip|rar|pdf)$/i;
 const FOLDER_PICK = 'webkitdirectory' in HTMLInputElement.prototype;   // Safari ab iOS 18.4
 const collapsed = new Set(JSON.parse(localStorage.getItem('cr.collapsed') || '[]'));
 const selected = new Set();
-const SIZES = { s: 118, m: 150, l: 200 };
+const SIZES = { xs: 86, s: 118, m: 150, l: 200 };
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 
 const state = {
@@ -206,6 +206,7 @@ function readingList() {
 
 function render() {
   $('#library').style.setProperty('--card-min', (SIZES[state.size] || 150) + 'px');
+  $('#library').dataset.size = state.size;
   $('#library').classList.toggle('selecting', state.select);
   const grid = $('#grid');
   const full = visibleComics();
@@ -463,6 +464,11 @@ function pick(kind, why) {                                  // muss synchron aus
 const setIcon = (sel, name) => $(sel).replaceChildren(icon(name));
 
 function initHeader() {
+  // Kopfzeile bleibt oben stehen; Gruppenköpfe und Importbalken rasten direkt darunter ein
+  const top = $('#top'), lib = $('#library');
+  const measure = () => lib.style.setProperty('--top-h', Math.round(top.getBoundingClientRect().height) + 'px');
+  new ResizeObserver(measure).observe(top);
+  measure();
   setIcon('#searchBtn', 'search'); setIcon('#settingsBtn', 'settings');
   $('#viewBtn').replaceChildren(icon('sliders-horizontal'), el('span', { class: 'lbl' }, 'Darstellung'));
   $('#selectBtn').replaceChildren(icon('square-check-big'), el('span', { class: 'lbl' }, 'Auswählen'));
@@ -536,7 +542,7 @@ function openViewPop(anchor = $('#viewBtn')) {
   openLpop(anchor, 'view', [
     segRow('Ansicht', state.view, [['grid', 'Raster'], ['list', 'Liste']],
       v => { state.view = v; localStorage.setItem('cr.view', v); redo(); }),
-    state.view === 'grid' ? segRow('Kartengröße', state.size, [['s', 'Klein'], ['m', 'Mittel'], ['l', 'Groß']],
+    state.view === 'grid' ? segRow('Kartengröße', state.size, [['xs', 'Winzig'], ['s', 'Klein'], ['m', 'Mittel'], ['l', 'Groß']],
       v => { state.size = v; localStorage.setItem('cr.size', v); redo(); }) : null,
     segRow('Sortieren nach', state.sort, [['recent', 'Zuletzt gelesen'], ['name', 'Name'], ['added', 'Hinzugefügt']],
       v => { state.sort = v; localStorage.setItem('cr.sort', v); redo(); }),

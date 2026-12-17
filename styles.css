@@ -39,6 +39,10 @@ button, select, input { font: inherit; color: inherit; }
 
 /* ---------- Bibliothek ---------- */
 .library { min-height: 100%; padding: 0 calc(16px + var(--safe-r)) calc(24px + var(--safe-b)) calc(16px + var(--safe-l)); }
+.lib-top {
+  position: sticky; top: 0; z-index: 8; background: var(--bg); border-bottom: 1px solid var(--line);
+  margin: 0 calc(-16px - var(--safe-r)) 0 calc(-16px - var(--safe-l)); padding: 0 calc(16px + var(--safe-r)) 0 calc(16px + var(--safe-l));
+}
 .lib-head {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
   padding: calc(6px + var(--safe-t)) 0 6px;
@@ -51,7 +55,7 @@ button, select, input { font: inherit; color: inherit; }
 
 /* Infoleiste: eine Zeile, nur solange nicht alles verbunden ist */
 .infobar {
-  display: flex; align-items: center; gap: 10px; width: calc(100% + 32px); margin: 0 -16px; min-height: 40px;
+  display: flex; align-items: center; gap: 10px; margin: 0 calc(-16px - var(--safe-r)) 0 calc(-16px - var(--safe-l)); min-height: 40px;
   padding: calc(4px + var(--safe-t)) calc(16px + var(--safe-r)) 4px calc(16px + var(--safe-l));
   border-bottom: 1px solid #4a3a16; background: #2a2210; font-size: 13px;
 }
@@ -266,17 +270,17 @@ button, select, input { font: inherit; color: inherit; }
 
 /* Gruppen in der Bibliothek */
 .group-head {
-  position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 8px;
-  margin: 0 -16px; padding: var(--safe-t) 16px 0; background: var(--bg); border-bottom: 1px solid var(--line);
+  position: sticky; top: var(--top-h, 0px); z-index: 4; display: flex; align-items: center; gap: 8px;
+  margin: 0 -16px; padding: 0 16px; background: var(--bg); border-bottom: 1px solid var(--line);
 }
 .group-action {
-  flex: none; min-height: 44px; padding: 0 12px; background: none; border: 0; color: var(--accent);
+  flex: none; min-height: 38px; padding: 0 12px; background: none; border: 0; color: var(--accent);
   font: inherit; font-size: 14px; cursor: pointer;
 }
 .group-title {
   flex: 1 1 auto; display: flex; align-items: center; gap: 8px; min-width: 0;
-  padding: 4px 2px; background: none; border: 0;
-  color: inherit; font: inherit; font-size: 16px; font-weight: 600; text-align: left; min-height: 40px; cursor: pointer;
+  padding: 2px 2px; background: none; border: 0;
+  color: inherit; font: inherit; font-size: 15px; font-weight: 600; text-align: left; min-height: 38px; cursor: pointer;
 }
 .group-title .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .group-title .count { flex: none; color: var(--muted); font-weight: 400; font-size: 14px; }
@@ -285,7 +289,7 @@ button, select, input { font: inherit; color: inherit; }
 @media (prefers-reduced-motion: reduce) { .group-title .chev { transition: none; } }
 
 /* Fortschritt beim Import */
-.progress-bar { position: sticky; top: 0; z-index: 5; margin: 0 0 12px; padding: 12px 14px; border-radius: 10px;
+.progress-bar { position: sticky; top: calc(var(--top-h, 0px) + 6px); z-index: 5; margin: 0 0 12px; padding: 12px 14px; border-radius: 10px;
   background: #1c1e24; border: 1px solid #34363f; }
 .progress-bar .progress-text { font-size: 15px; margin-bottom: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .progress-bar progress { width: 100%; height: 8px; accent-color: var(--accent, #f2b53d); }
@@ -424,3 +428,14 @@ button, select, input { font: inherit; color: inherit; }
 .list .card-menu { position: relative; flex: none; }
 .list .card-menu::before { top: 8px; right: 8px; }
 .list .card.read .card-text { opacity: .8; }
+
+/* Winzige Karten: nur Cover und kurzer Titel */
+[data-size=xs] .grid { gap: 10px 8px; padding: 6px 0 2px; }
+[data-size=xs] .card, [data-size=xs] .card-open, [data-size=xs] .card-text { gap: 4px; }
+[data-size=xs] .card-title { font-size: 11.5px; line-height: 1.2; -webkit-line-clamp: 2; line-clamp: 2; }
+[data-size=xs] .card-meta { display: none; }
+[data-size=xs] .card-menu { width: 30px; height: 30px; }
+[data-size=xs] .card-menu::before { width: 22px; height: 22px; line-height: 18px; font-size: 14px; top: 3px; right: 3px; }
+[data-size=xs] .done { width: 18px; height: 18px; font-size: 11px; }
+[data-size=xs] .progress { height: 3px; }
+.list .card-menu, [data-size=xs] .list .card-menu { width: 44px; height: 44px; }
