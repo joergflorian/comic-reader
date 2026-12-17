@@ -1,7 +1,7 @@
 // Bibliothek in IndexedDB. Gespeichert werden nur Metadaten, Cover und Lesefortschritt, nie die Comic-Dateien selbst.
 //
 // Datensatz (Schlüssel = "Dateiname|Größe", damit eine Datei nach dem Neustart wiedererkannt wird):
-//   { key, name, size, title, format, pages, chapters, page, lastRead, added, cover (Blob) }
+//   { key, name, size, title, format, pages, chapters, page, lastRead, added, coverData (Data-URL des Covers) }
 
 const DB_NAME = 'comicreader';
 const STORE = 'comics';

@@ -11,14 +11,13 @@ import { dlog, now, ms } from './debug.js';
 import { seriesOf } from './series.js';
 import { el } from './dom.js';
 
-const BUILD = '9 (17.12.2026)';
+const BUILD = '10 (17.12.2026)';
 const $ = sel => document.querySelector(sel);
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
 const handles = new Map();     // key -> File (nur diese Sitzung)
 let comics = [];               // Datensätze aus der DB
 let pendingKey = null;         // Comic, für den gerade die Datei gewählt wird
-let coverUrls = [];
 let saveTimer = null;
 let pickStart = 0;             // nur für die Zeitmessung im Debug-Log
 let active = null;             // Datensatz des geöffneten Comics
@@ -82,6 +81,36 @@ async function makeCover(blob) {
   canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   if (bitmap.close) bitmap.close();
   return new Promise((res, rej) => canvas.toBlob(b => b ? res(b) : rej(new Error('Cover fehlgeschlagen')), 'image/jpeg', 0.82));
+}
+
+// Covers liegen als Data-URL (Text) in der Datenbank. Gespeicherte Blobs und Blob-URLs sind auf iOS anfällig:
+// sie können beim Laden als kaputtes Bild enden. Text ist immer lesbar.
+function toDataUrl(blob) {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result);
+    r.onerror = () => rej(r.error || new Error('Cover nicht lesbar'));
+    r.readAsDataURL(blob);
+  });
+}
+async function makeCoverData(pageBlob) { return toDataUrl(await makeCover(pageBlob)); }
+async function decodes(url) {
+  try { const img = new Image(); img.src = url; await img.decode(); return img.naturalWidth > 0; } catch { return false; }
+}
+
+/** Alte Blob-Covers einmalig umwandeln und prüfen. Nicht lesbare werden beim nächsten Verbinden neu erzeugt. */
+async function migrateCovers() {
+  let fixed = 0, lost = 0;
+  for (const rec of comics) {
+    if (rec.coverData || !('cover' in rec)) continue;
+    let url = null;
+    try { if (rec.cover) { url = await toDataUrl(rec.cover); if (!(await decodes(url))) url = null; } } catch { url = null; }
+    rec.coverData = url;
+    delete rec.cover;
+    await putComic(rec).catch(() => {});
+    url ? fixed++ : lost++;
+  }
+  if (fixed || lost) dlog(`Covers umgestellt: ${fixed} ok, ${lost} neu zu erzeugen`);
 }
 
 // ---------------------------------------------------------------- Sheets (Menüs von unten)
@@ -173,8 +202,6 @@ function readingList() {
 }
 
 function render() {
-  for (const u of coverUrls) URL.revokeObjectURL(u);
-  coverUrls = [];
   $('#library').style.setProperty('--card-min', (SIZES[state.size] || 150) + 'px');
   $('#library').classList.toggle('selecting', state.select);
   const grid = $('#grid');
@@ -270,13 +297,15 @@ function card(c) {
   });
 
   const cover = el('div', { class: 'cover' });
-  if (c.cover) {
+  if (c.coverData) {
     const img = new Image();
     img.alt = '';
-    img.loading = 'lazy';
-    const url = URL.createObjectURL(c.cover);
-    coverUrls.push(url);
-    img.src = url;
+    img.decoding = 'async';
+    img.onerror = () => {                       // Bild nicht darstellbar: entfernen, beim nächsten Verbinden neu erzeugen
+      img.remove();
+      if (c.coverData) { c.coverData = null; putComic(c).catch(() => {}); dlog(`Cover kaputt: ${c.name}`); }
+    };
+    img.src = c.coverData;
     cover.append(img);
   }
   if (state.select) cover.append(el('span', { class: 'check' + (sel ? ' on' : ''), 'aria-hidden': 'true' }, sel ? '✓' : ''));
@@ -422,14 +451,14 @@ async function importFile(file) {
   dlog(`Import: ${file.name} (${(file.size / 1048576).toFixed(0)} MB) geöffnet in ${ms(t0)}`);
   try {
     const t1 = now();
-    const cover = await makeCover(await comic.getPage(0));
+    const coverData = await makeCoverData(await comic.getPage(0));
     dlog(`Import: Cover erzeugt in ${ms(t1)}, gesamt ${ms(t0)}`);
     const meta = await comic.readMeta();
     const rec = {
       key: fileKey(file), name: file.name, size: file.size,
       title: comic.title || metaTitle(meta) || titleFromName(file.name),
       format: comic.format, pages: comic.pageCount, chapters: comic.chapters || [],
-      page: 0, lastRead: 0, added: Date.now(), cover, metaChecked: true,
+      page: 0, lastRead: 0, added: Date.now(), coverData, metaChecked: true,
       index: comic.index || null,         // RAR: Kopfdaten-Index, damit das Öffnen nicht erneut alle Header liest
     };
     applyMeta(rec, meta);
@@ -450,19 +479,22 @@ function applyMeta(rec, meta) {
   if (meta.manga) rec.manga = true;
 }
 
-/** Bereits importierte Comics bekommen ihre Metadaten nachträglich, sobald sie verbunden sind (nur ComicInfo lesen). */
+const needsBackfill = c => !c.metaChecked || !c.coverData;
+
+/** Bereits importierte Comics: fehlende Metadaten (ComicInfo) und fehlende oder kaputte Covers nachholen, sobald verbunden. */
 async function backfillMeta() {
-  const todo = comics.filter(c => !c.metaChecked && handles.has(c.key));
+  const todo = comics.filter(c => needsBackfill(c) && handles.has(c.key));
   if (!todo.length) return;
-  dlog(`Metadaten nachladen: ${todo.length} Comics`);
+  dlog(`Nachbearbeiten: ${todo.length} Comics (Metadaten/Covers)`);
   for (const [i, rec] of todo.entries()) {
-    showProgress(`Lese Metadaten ${i + 1} von ${todo.length}: ${rec.name}`, i / todo.length);
+    showProgress(`Ergänze ${i + 1} von ${todo.length}: ${rec.name}`, i / todo.length);
     try {
-      if (rec.format !== 'pdf') {
-        const comic = await openComic(handles.get(rec.key), { index: rec.index });
-        try { applyMeta(rec, await comic.readMeta()); } finally { await comic.close(); }
-      }
-    } catch (e) { dlog(`Metadaten-Fehler: ${rec.name}: ${(e && e.message) || e}`); }
+      const comic = await openComic(handles.get(rec.key), { index: rec.index });
+      try {
+        if (!rec.metaChecked) applyMeta(rec, await comic.readMeta());
+        if (!rec.coverData) rec.coverData = await makeCoverData(await comic.getPage(0));
+      } finally { await comic.close(); }
+    } catch (e) { dlog(`Nachbearbeiten-Fehler: ${rec.name}: ${(e && e.message) || e}`); }
     rec.metaChecked = true;
     await putComic(rec).catch(() => {});
     if (!(i % 10)) render();
@@ -530,7 +562,7 @@ async function handleFiles(files) {
   }
   await Promise.all(dirty.map(r => putComic(r).catch(() => {})));
   render();
-  const needMeta = comics.some(c => !c.metaChecked && handles.has(c.key));
+  const needMeta = comics.some(c => needsBackfill(c) && handles.has(c.key));
   if (fresh.length || needMeta) { importing = true; await acquireWakeLock(); }
   try {
     for (const [i, file] of fresh.entries()) {
@@ -720,6 +752,7 @@ for (const id of ['#picker', '#folderPicker']) {
 $('#search').addEventListener('input', e => { state.query = e.target.value; render(); });
 
 comics = await allComics();
+await migrateCovers();
 render();
 $('#version').textContent = 'Version ' + BUILD;
 
