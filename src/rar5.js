@@ -57,6 +57,7 @@ export async function scanRar5(blob) {
     if (chunk.length < 6) break;
     const [headerSize, afterSize] = readVint(chunk, 4);
     const headerEnd = afterSize + headerSize;                  // relativ zu pos
+    if (headerSize > 2 * 1024 * 1024 || !Number.isFinite(headerEnd)) throw new UnsupportedRarError('Ungültiger RAR-Header');   // beschädigt: nicht die ganze Datei einlesen
     let hdr = chunk;
     if (headerEnd > chunk.length) hdr = await readBytes(blob, pos, headerEnd);
     if (hdr.length < headerEnd) throw new UnsupportedRarError('Abgeschnittener RAR-Header');
@@ -149,7 +150,7 @@ async function scanRar4(blob) {
     let hdr = await readBytes(blob, pos, 4096);
     if (hdr.length < 7) break;
     const type = hdr[2], flags = u16(hdr, 3), headSize = u16(hdr, 5);
-    if (headSize < 7) throw new UnsupportedRarError('Ungültiger RAR4-Header');
+    if (headSize < 7 || headSize > 2 * 1024 * 1024) throw new UnsupportedRarError('Ungültiger RAR4-Header');
     if (headSize > hdr.length) hdr = await readBytes(blob, pos, headSize);
     if (hdr.length < headSize) throw new UnsupportedRarError('Abgeschnittener RAR4-Header');
     let dataSize = (flags & 0x8000) ? u32(hdr, 7) : 0;

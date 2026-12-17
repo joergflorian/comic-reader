@@ -1,6 +1,6 @@
 // Service Worker: legt die App (nicht die Comics!) für den Offline-Start ab.
 // Strategie: App-Code zuerst aus dem Netz (max. 3 s, sonst Cache), damit Updates sofort ankommen; Bibliotheken und Icons aus dem Cache.
-const CACHE = 'comicreader-1.0.34-rc';
+const CACHE = 'comicreader-1.0.35-rc';
 const ASSETS = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'src/app.js', 'src/reader.js', 'src/archive.js', 'src/rar5.js', 'src/db.js', 'src/debug.js', 'src/series.js', 'src/dom.js', 'src/icons.js', 'src/backup.js',
@@ -11,7 +11,7 @@ const ASSETS = [
 ];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -30,7 +30,8 @@ self.addEventListener('fetch', e => {
       const cached = await cache.match(req, { ignoreSearch: true });
       if (stable && cached) return cached;
       const net = fetch(req, { cache: 'no-cache' }).then(res => {
-        if (res.ok) cache.put(req, res.clone());
+        if (res.ok) { cache.put(req, res.clone()); return res; }
+        if (cached) throw new Error('HTTP ' + res.status);          // Fehlerseite (503, 404 beim Deploy) darf die intakte Kopie nicht ersetzen
         return res;
       });
       if (!cached) return net.catch(() => (req.mode === 'navigate' ? cache.match('index.html') : Response.error()));

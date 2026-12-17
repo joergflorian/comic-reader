@@ -1,0 +1,187 @@
+# Benutzerhandbuch
+
+Dieses Handbuch beschreibt die Bedienung des Comic Readers auf dem iPad. Die gleiche Anleitung steht in der App unter **Mehr → Hilfe**.
+
+## Inhalt
+
+1. [Installieren](#1-installieren)
+2. [Comics verbinden](#2-comics-verbinden)
+3. [Die Bibliothek](#3-die-bibliothek)
+4. [Serien und Gruppen](#4-serien-und-gruppen)
+5. [Lesen](#5-lesen)
+6. [Sicherung und Daten](#6-sicherung-und-daten)
+7. [Updates](#7-updates)
+8. [Probleme lösen](#8-probleme-lösen)
+9. [Unterstützte Formate und Grenzen](#9-unterstützte-formate-und-grenzen)
+
+## 1. Installieren
+
+1. Die Adresse der App in **Safari** öffnen.
+2. **Teilen → Zum Home-Bildschirm**. Danach startet die App im Vollbild, ohne Safari-Leisten.
+3. Die App einmal vom Home-Bildschirm öffnen.
+
+Die App sieht nur die Dateien, die du ihr ausdrücklich zeigst. Sie liegt nicht im App Store und braucht keinen Account.
+
+## 2. Comics verbinden
+
+Die App **kopiert keine Comics**. Sie liest die Dateien nur, wenn du ein Comic öffnest, und dann nur die Seiten, die gerade gebraucht werden. Deshalb funktionieren auch Dateien mit 1–2 GB aus iCloud Drive.
+
+| Aktion | Wo |
+|---|---|
+| Ordner verbinden | **Mehr (Zahnrad) → Ordner wählen**, oder in der gelben Infoleiste **Ordner verbinden** |
+| Einzelne Dateien verbinden | **Mehr → Einzelne Dateien wählen** |
+
+Wichtig zu wissen:
+
+- **Nach jedem Neustart der App den Ordner einmal erneut wählen.** Safari erlaubt Webseiten keinen dauerhaften Zugriff auf Dateien. Lesestand, Cover und Einstellungen bleiben dabei erhalten, verbunden wird nur der Zugriff.
+- Beim Verbinden werden **neue** Comics eingelesen (Cover, Seitenzahl, Titel), **bekannte** nur wieder verbunden. Das Einlesen kann bei vielen Comics etwas dauern, der Bildschirm bleibt währenddessen an.
+- **Umbenannte Dateien** erkennt die App an der Dateigröße. Der Lesestand bleibt erhalten. Ist die Zuordnung nicht eindeutig (zwei Dateien mit gleicher Größe), rät die App nicht.
+- Liegt eine Datei nur in iCloud und ist nicht geladen, dauert das erste Öffnen länger. Die App zeigt dann einen Hinweis.
+- Ist in einem Ordner die Datei `comicreader-backup.json` (siehe [Sicherung](#6-sicherung-und-daten)), wird sie beim Verbinden automatisch eingespielt.
+
+## 3. Die Bibliothek
+
+### Weiterlesen
+
+Oben steht das **zuletzt gelesene Comic groß** mit Cover, Titel, Seite und Fortschrittsbalken. Daneben stehen weitere angefangene Comics als kleine Cover, **eines pro Serie**. „Alle ›“ öffnet den Filter „Angefangen“.
+
+### Filter und Suche
+
+- **Alle · Ungelesen · Angefangen · Gelesen** schalten die Ansicht um, die Zahlen zeigen die Anzahl.
+- **Neu** erscheint nur, wenn beim Verbinden neue Comics dazugekommen sind. Ein Comic ist neu, bis du es öffnest, als gelesen markierst oder unter **Mehr → Neu-Markierungen entfernen** die Marke löschst. Beim allerersten Einlesen einer leeren Bibliothek gibt es keine „Neu“-Marken.
+- Die **Lupe** sucht in Titel, Dateiname, Serie und Ordner.
+
+### Darstellung (Regler-Symbol)
+
+| Einstellung | Möglichkeiten |
+|---|---|
+| Ansicht | Raster oder Liste |
+| Kartengröße | Winzig, Klein, Mittel, Groß |
+| Sortieren nach | Zuletzt gelesen, Name, Hinzugefügt |
+| Gruppieren nach | Keine, Ordner, Serie, Status, Format, A–Z |
+| Gelesene Comics | Zeigen, Abdunkeln, Ausblenden |
+| Alle Gruppen | ein- oder ausklappen |
+
+### Gruppen
+
+- Die Kopfzeile einer Gruppe antippen klappt sie auf oder zu. Die Kopfzeile bleibt beim Scrollen oben sichtbar.
+- Der **Doppelhaken** rechts markiert die ganze Gruppe als gelesen, bzw. wieder als ungelesen.
+- Der **Stift** (bei „Gruppieren nach Serie“) öffnet die Serien-Zuweisung, siehe [Serien und Gruppen](#4-serien-und-gruppen).
+
+### Einzelne Comics
+
+- **Antippen** öffnet das Comic. Ist der Ordner nicht verbunden, fragt die App nach dem Ordner und öffnet es danach.
+- **„⋯“ auf der Karte** oder **lang drücken** öffnet das Menü: als gelesen/ungelesen markieren, Lesefortschritt zurücksetzen, Serie ändern, aus der Bibliothek entfernen. Beim Entfernen bleibt die Datei selbst unverändert.
+
+### Auswählen (Häkchen-Symbol)
+
+Mehrere Comics antippen, dann unten **Gelesen**, **Ungelesen**, **Serie** oder **Entfernen**, zum Schluss **Fertig**.
+
+## 4. Serien und Gruppen
+
+**Automatisch.** Bei „Gruppieren nach Serie“ leitet die App die Serie aus ComicInfo.xml im Comic ab, sonst aus dem Dateinamen („Yoko Tsuno 14 - Wotans Feuer.cbr“ → „Yoko Tsuno“). Sie legt von selbst zusammen:
+
+- Schreibvarianten („Event Horizon - Inferno“ und „Event Horizon: Inferno“),
+- Zusätze wie „Part Two“, „Book 2“, „Deluxe Edition“,
+- einzelne Tippfehler in langen Wörtern („Metronom“ und „Metronome“).
+
+**Von Hand.** Wenn die Automatik falsch liegt:
+
+1. Stift in der Gruppenkopfzeile, **Serie** in der Auswahl oder **Serie ändern** im Kartenmenü.
+2. Einen Namen eintippen oder eine vorhandene Serie wählen. Wählst du eine vorhandene Serie, werden die Gruppen zusammengeführt.
+3. **Automatisch** hebt die Zuweisung wieder auf.
+
+**Gruppen aufräumen** (unter **Mehr**) zeigt Serien, die vermutlich zusammengehören, die die App aber nicht von selbst zusammenlegt. Du bestätigst mit **Zusammenführen** oder lässt sie mit **Getrennt lassen** stehen. Innerhalb einer Serie sortiert die App nach Bandnummer, sonst nach Name.
+
+## 5. Lesen
+
+### Bedienung
+
+| Geste | Wirkung |
+|---|---|
+| Rand links oder rechts antippen (je ein Viertel der Breite) | Blättern. Bei vergrößerter Seite scrollt das Antippen zuerst weiter und blättert erst am Seitenende. |
+| Nach links oder rechts wischen | Blättern (bei Manga umgekehrt) |
+| Mitte antippen | Leisten ein-/ausblenden |
+| Doppeltippen | Zoomen: Ganze Seite → Breite → 2,5× → zurück |
+| Zwei Finger | Frei zoomen |
+| Ein Finger bei Zoom | Verschieben |
+| Lang nach unten wischen | Zurück zur Bibliothek |
+| Auf „12 / 48“ tippen | Seitenzahl eintippen und springen |
+| Schieber unten ziehen | Springen. Hältst du kurz an, erscheint die Seite als Vorschau. |
+
+Der **Zoom bleibt beim Umblättern erhalten**: Die nächste Seite beginnt links oben (bei Manga rechts oben), beim Zurückblättern am Ende der vorigen Seite. Ganz herauszoomen setzt zurück.
+
+Nach einem **Sprung** um mehr als zwei Seiten (Schieber, Seitenzahl, Übersicht) steht kurz oben links **↩ Seite N**. Ein Tippen führt zurück.
+
+### Untere Leiste
+
+| Kachel | Funktion |
+|---|---|
+| Übersicht | Vorschaubilder aller Seiten (nicht bei CBR, dort wäre das Entpacken zu aufwendig) |
+| Kapitel | Liste zum Springen, wenn der Sammelband Unterordner hat |
+| Anpassen | **Füllen** (Standard: Seite bleibt ganz sichtbar und wird bis zu 15 % gestreckt), **Ganze Seite**, **Breite** |
+| Doppelseite | Auto (nur im Querformat), Immer, Aus |
+| Richtung | L → R oder R → L (Manga) |
+| Ränder | Weiße oder schwarze Ränder automatisch abschneiden |
+
+**Anpassen** und **Richtung** gelten je Serie, **Doppelseite** und **Ränder** überall. Das „?“ oben im Reader erklärt alle Symbole.
+
+### Letzte Seite
+
+Am rechten Rand (bei Manga am linken) erscheint der **nächste ungelesene Band** der Serie als Cover. Antippen öffnet ihn. **Bibliothek** führt zurück. Folgt kein ungelesener Band, steht dort „Ende“. Bereits gelesene Bände werden übersprungen.
+
+### Bildschirm
+
+Beim Lesen bleibt der Bildschirm an. Nach 20 Minuten ohne Tippen oder Umblättern darf er wieder ausgehen.
+
+## 6. Sicherung und Daten
+
+**Was wo liegt:** Lesestand, Serien, Cover und Einstellungen liegen **nur im Speicher von Safari auf diesem Gerät**. Die Comics bleiben in iCloud. Ein anderes Gerät hat eine eigene, leere Bibliothek.
+
+**Risiko:** Ist das iPad fast voll, kann iOS Websitedaten löschen. Dann sind Lesestand und Serien weg (die Comics nicht). Die App bittet Safari darum, den Speicher zu behalten, eine Garantie gibt es nicht.
+
+**Sicherung:**
+
+- **Mehr → Sicherung speichern** erzeugt `comicreader-backup.json` und öffnet das Teilen-Blatt. Dort **In Dateien sichern** und am besten **in den Comic-Ordner** legen. Das ist ein Tippen, Safari darf nicht selbst in iCloud schreiben.
+- Die Sicherung enthält Lesestand, Titel, Serien, Bandnummern, Ordner und deine Ansichts-Einstellungen. Sie enthält **keine Cover und keine Comics** (Cover entstehen beim Verbinden neu).
+- Eine gelbe Zeile und ein **Punkt am Zahnrad** erinnern, wenn die Sicherung nicht aktuell ist. Das **×** blendet die Erinnerung drei Tage aus.
+- **Einspielen:** Liegt die Sicherung im Comic-Ordner, wird sie beim **Ordner wählen** automatisch eingelesen. Alternativ **Mehr → Sicherung einspielen**. Beim Einspielen wird nichts gelöscht; bei bekannten Comics gewinnt der jüngere Lesestand.
+
+## 7. Updates
+
+Die App prüft bei jedem Öffnen, ob es eine neue Version gibt. Ist noch nichts verbunden, lädt sie die neue Version von selbst.
+
+Sind Comics verbunden, wartet sie auf dich, damit die Verbindung nicht ungefragt verloren geht:
+
+- In der Bibliothek erscheint ein **gelber Punkt am Zahnrad** und eine Zeile **„Neue Version verfügbar“** mit dem Knopf **Aktualisieren** (auch unter **Mehr → Neue Version installieren**).
+- Beim Lesen steht oben rechts ein Chip **Update**.
+
+Nach dem Tippen startet die App neu. Wähle den Comic-Ordner einmal erneut: Das zuletzt geöffnete Comic geht dann auf derselben Seite weiter. (Safari erlaubt es nicht, die Verbindung zu den Dateien über den Neustart zu behalten, deshalb ist dieser eine Schritt nötig.) Die Version steht unten in der Bibliothek und unter **Mehr**, z. B. „Version 1.0.34 RC“. RC steht für Release Candidate, also „fast fertig, wird getestet“.
+
+## 8. Probleme lösen
+
+| Problem | Lösung |
+|---|---|
+| Comic öffnet nicht, „Ordner nicht verbunden“ | **Ordner verbinden** tippen und den Comic-Ordner wählen. Das ist nach jedem App-Neustart nötig. |
+| Comic nicht lesbar | **Mehr → Nicht lesbare Dateien** (erscheint, wenn es welche gibt). Solide, verschlüsselte oder mehrteilige RAR-Archive lassen sich am PC mit `tools/cbr2cbz.mjs` verlustfrei in CBZ umpacken (siehe [Entwicklung](Entwicklung.md)). |
+| Erstes Öffnen dauert lange | Die Datei liegt nur in iCloud und wird erst geladen. In der Dateien-App lässt sie sich vorab laden (antippen, „Jetzt laden“). |
+| Cover fehlt oder ist grau | Ordner erneut verbinden, die App erzeugt fehlende Cover neu. |
+| Falsche Gruppierung | Siehe [Serien und Gruppen](#4-serien-und-gruppen). |
+| Lesestand weg | **Mehr → Sicherung einspielen** oder die Sicherung im Comic-Ordner ablegen und den Ordner verbinden. |
+| Etwas verhält sich seltsam | **Mehr → Protokoll → Teilen** und die Datei weitergeben. Das Protokoll bleibt auf dem Gerät, bis du es teilst. Dateinamen deiner Comics können darin vorkommen. |
+
+## 9. Unterstützte Formate und Grenzen
+
+| Format | Hinweis |
+|---|---|
+| CBZ, ZIP | Voll unterstützt, auch sehr große Dateien. |
+| CBR, RAR | RAR4 und RAR5, **nur nicht-solide, unverschlüsselte, einteilige** Archive. Das Entpacken ist langsamer (etwa 3 MB/s auf dem iPad), die App lädt Seiten deshalb im Voraus. |
+| PDF | Seiten werden einzeln gerendert. |
+| ComicInfo.xml | Wird gelesen (Titel, Serie, Bandnummer, Manga-Richtung). |
+| EPUB und andere | Nicht unterstützt. |
+
+Weitere Grenzen:
+
+- Dauerhafter Dateizugriff ohne erneutes Wählen ist mit Safari nicht möglich.
+- Es gibt keine Synchronisierung zwischen Geräten (außer über die Sicherungsdatei von Hand).
+- Die App läuft offline, sobald sie einmal geladen wurde. Zum Lesen brauchst du die Dateien auf dem Gerät oder in iCloud.

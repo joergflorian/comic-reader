@@ -19,9 +19,18 @@ const BUILD = VERSION_TEXT;                       // Version steht in src/versio
 const $ = sel => document.querySelector(sel);
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
+let updateAvailable = false;     // neue App-Version ist geladen, wartet aber auf den Tipp (sonst gingen die verbundenen Dateien verloren)
+let dbWarned = false;
+/** Schreibfehler der Datenbank: ins Protokoll, einmal pro Sitzung sichtbar melden (sonst geht Lesestand unbemerkt verloren). */
+function dbFail(err) {
+  dlog(`Speichern fehlgeschlagen: ${(err && err.name) || ''} ${(err && err.message) || err}`, 'error');
+  if (!dbWarned) { dbWarned = true; toast('Speichern ist fehlgeschlagen. Lesestand und Änderungen gehen evtl. verloren (Speicher voll?).', { error: true }); }
+}
+
 const handles = new Map();     // key -> File (nur diese Sitzung)
 let comics = [];               // Datensätze aus der DB
 let pendingKey = null;         // Comic, für den gerade die Datei gewählt wird
+let resumeKey = null;          // nach einem Update: Comic, das nach dem Verbinden wieder aufgehen soll
 let saveTimer = null;
 let pickStart = 0;             // nur für die Zeitmessung im Debug-Log
 let active = null;             // Datensatz des geöffneten Comics
@@ -84,7 +93,11 @@ function rebuildSeries() {
   let dismissed = []; try { dismissed = JSON.parse(localStorage.getItem(DISMISSED_KEY) || '[]'); } catch { /* ignorieren */ }
   seriesInfo.suggestions = seriesInfo.suggestions.filter(s => !dismissed.includes(s.id));
 }
-const groupKey = name => { const k = seriesKey(name); return seriesInfo.alias.get(k) || k; };
+const groupKey = name => {
+  let k = seriesKey(name);
+  for (let i = 0; i < 5 && seriesInfo.alias.has(k); i++) k = seriesInfo.alias.get(k);     // Alias-Ketten bis zum Ende auflösen
+  return k;
+};
 const sameSeries = (a, b) => groupKey(seriesName(a)) === groupKey(seriesName(b));
 // Reihenfolge in einer Serie: erst Unterserie (bei zusammengeführten Titeln, z. B. "Inferno" vor/nach "Dark Descent"), dann Bandnummer, dann Name
 const subSeries = c => seriesKey(c.series || seriesOf(c.name));
@@ -93,6 +106,7 @@ const compareVolumes = (a, b) => {
   const sa = subSeries(a), sb = subSeries(b);
   if (sa !== sb) return collator.compare(sa, sb);
   const na = volOf(a), nb = volOf(b);
+  if ((na != null) !== (nb != null)) return na != null ? -1 : 1;                  // mit Nummer vor ohne Nummer (sonst ist die Reihenfolge nicht eindeutig)
   return ((na != null && nb != null) ? na - nb : 0) || collator.compare(a.name, b.name);
 };
 
@@ -144,7 +158,7 @@ async function migrateCovers() {
     try { if (rec.cover) { url = await toDataUrl(rec.cover); if (!(await decodes(url))) url = null; } } catch { url = null; }
     rec.coverData = url;
     delete rec.cover;
-    await putComic(rec).catch(() => {});
+    await putComic(rec).catch(dbFail);
     url ? fixed++ : lost++;
   }
   if (fixed || lost) dlog(`Covers umgestellt: ${fixed} ok, ${lost} neu zu erzeugen`);
@@ -179,12 +193,13 @@ const FILTERS = [
   ['unread', 'Ungelesen', c => !c.lastRead],
   ['progress', 'Angefangen', c => c.lastRead > 0 && !isRead(c)],
   ['read', 'Gelesen', c => isRead(c)],
+  ['new', 'Neu', c => c.isNew && !c.lastRead],       // erscheint nur, solange es Neues gibt
 ];
 
 function visibleComics() {
   const q = state.query.trim().toLowerCase();
   const pass = (FILTERS.find(f => f[0] === state.filter) || FILTERS[0])[2];
-  const list = comics.filter(c => pass(c) && (!q || c.title.toLowerCase().includes(q) || c.name.toLowerCase().includes(q)));
+  const list = comics.filter(c => pass(c) && (!q || c.title.toLowerCase().includes(q) || c.name.toLowerCase().includes(q) || seriesName(c).toLowerCase().includes(q) || (c.folder || '').toLowerCase().includes(q)));
   const by = {
     recent: (a, b) => (b.lastRead - a.lastRead) || (b.added - a.added),
     added: (a, b) => b.added - a.added,
@@ -196,10 +211,11 @@ function visibleComics() {
 async function setRead(list, read) {
   const t = Date.now();
   for (const c of list) {
+    delete c.isNew;
     if (read) { c.page = Math.max(0, c.pages - 1); c.lastRead = c.lastRead || t; }
     else { c.page = 0; c.lastRead = 0; }
   }
-  await Promise.all(list.map(c => putComic(c).catch(() => {})));
+  await Promise.all(list.map(c => putComic(c).catch(dbFail)));
   render();
 }
 
@@ -301,7 +317,9 @@ function render() {
 function renderFilters() {
   const box = $('#filters');
   box.hidden = !comics.length;
-  box.replaceChildren(...FILTERS.map(([key, label, fn]) =>
+  const newN = comics.filter(FILTERS.find(f => f[0] === 'new')[2]).length;
+  if (!newN && state.filter === 'new') { state.filter = 'all'; localStorage.setItem('cr.filter', 'all'); }
+  box.replaceChildren(...FILTERS.filter(([key]) => key !== 'new' || newN).map(([key, label, fn]) =>
     el('button', {
       class: 'seg-btn', type: 'button', 'aria-pressed': String(state.filter === key),
       onclick: () => { state.filter = key; localStorage.setItem('cr.filter', key); render(); },
@@ -382,13 +400,14 @@ function card(c) {
     img.decoding = 'async';
     img.onerror = () => {                       // Bild nicht darstellbar: entfernen, beim nächsten Verbinden neu erzeugen
       img.remove();
-      if (c.coverData) { c.coverData = null; putComic(c).catch(() => {}); dlog(`Cover kaputt: ${c.name}`, 'warn'); }
+      if (c.coverData) { c.coverData = null; putComic(c).catch(dbFail); dlog(`Cover kaputt: ${c.name}`, 'warn'); }
     };
     img.src = c.coverData;
     cover.append(img);
   }
   if (state.select) cover.append(el('span', { class: 'check' + (sel ? ' on' : ''), 'aria-hidden': 'true' }, sel ? '✓' : ''));
   else if (isRead(c)) cover.append(el('span', { class: 'done', 'aria-label': 'Gelesen' }, '✓'));
+  else if (c.isNew && !c.lastRead) cover.append(el('span', { class: 'new-badge' }, 'Neu'));
   if (c.lastRead && !isRead(c)) {
     const pct = c.pages > 1 ? Math.round(100 * Math.min(c.page + 1, c.pages) / c.pages) : 0;
     cover.append(el('div', { class: 'progress' }, el('i', { style: `width:${pct}%` })));
@@ -418,6 +437,11 @@ function openCardMenu(c) {
 // ---------------------------------------------------------------- Banner, Auswahlmodus, Ansicht, Probleme
 function renderInfobar() {
   const bar = $('#infobar');
+  const rows = [];
+  if (updateAvailable) {
+    rows.push(el('div', { class: 'ib-row' }, icon('refresh-cw'), el('span', { class: 'txt' }, 'Neue Version verfügbar. Beim Aktualisieren startet die App neu, der Ordner muss danach einmal erneut gewählt werden.'),
+      el('button', { class: 'btn small primary', type: 'button', onclick: applyUpdate }, 'Aktualisieren')));
+  }
   const unlinked = comics.filter(c => !handles.has(c.key)).length;
   if (comics.length && unlinked) {
     const total = comics.length, linked = total - unlinked;
@@ -425,20 +449,20 @@ function renderInfobar() {
     const text = !FOLDER_PICK ? `${unlinked} Comics sind nicht verbunden.`
       : !linked ? `Ordner nicht verbunden${folder ? `: „${folder}“` : ''}.`
       : `Ordner nicht verbunden. ${linked} von ${total} Comics sind gerade lesbar.`;
-    bar.hidden = false;
-    bar.replaceChildren(icon('folder-check'), el('span', { class: 'txt' }, text),
+    rows.push(el('div', { class: 'ib-row' }, icon('folder-check'), el('span', { class: 'txt' }, text),
       el('button', { class: 'btn small', type: 'button', onclick: () => pick(FOLDER_PICK ? 'folder' : 'files', 'Infoleiste: verbinden') },   // synchron aus dem Tippen
-        FOLDER_PICK ? 'Ordner verbinden' : 'Dateien verbinden'));
-    return;
+        FOLDER_PICK ? 'Ordner verbinden' : 'Dateien verbinden')));
   }
-  if (backupDue()) {
-    bar.hidden = false;
-    bar.replaceChildren(icon('download'), el('span', { class: 'txt' }, 'Sicherung nicht aktuell. Lesestand und Index in Dateien sichern.'),
+  // Die Sicherungs-Erinnerung steht unabhängig davon, ob gerade alles verbunden ist (sonst käme sie bei einzelnen fehlenden Dateien nie)
+  const due = backupDue();
+  if (due) {
+    rows.push(el('div', { class: 'ib-row' }, icon('download'), el('span', { class: 'txt' }, 'Sicherung nicht aktuell. Lesestand und Serien in Dateien sichern.'),
       el('button', { class: 'btn small', type: 'button', onclick: exportBackup }, 'Sichern'),
-      el('button', { class: 'tool slim', type: 'button', 'aria-label': 'Erinnerung 3 Tage ausblenden', onclick: () => { localStorage.setItem('cr.backupSnooze', String(Date.now() + 3 * 864e5)); render(); } }, icon('x')));
-    return;
+      el('button', { class: 'tool slim', type: 'button', 'aria-label': 'Erinnerung 3 Tage ausblenden', onclick: () => { localStorage.setItem('cr.backupSnooze', String(Date.now() + 3 * 864e5)); render(); } }, icon('x'))));
   }
-  bar.hidden = true;
+  $('#settingsBtn').classList.toggle('dot', updateAvailable || backupDue(true));      // Punkt am Zahnrad: Update bereit oder Sicherung nicht aktuell
+  bar.hidden = !rows.length;
+  bar.replaceChildren(...rows);
 }
 
 // ---------------------------------------------------------------- Sicherung (Index, Lesefortschritt, Einstellungen)
@@ -510,7 +534,7 @@ async function importBackupFiles(files, { force = false } = {}) {
   if (!force && best.exported <= Number(localStorage.getItem('cr.backupSeen') || 0)) { dlog('Sicherung im Ordner ist nicht neuer, übersprungen'); return null; }
   const res = mergeBackup(comics, best);
   comics = res.comics;
-  await Promise.all(res.changed.map(r => putComic(r).catch(() => {})));
+  await Promise.all(res.changed.map(r => putComic(r).catch(dbFail)));
   applyPrefs(best.prefs);
   localStorage.setItem('cr.backupSeen', String(best.exported));
   dlog(`Sicherung eingelesen: ${res.added} neu, ${res.updated} Lesestände`);
@@ -519,7 +543,7 @@ async function importBackupFiles(files, { force = false } = {}) {
 const restoredText = r => `Sicherung eingelesen: ${comicsN(r.added)} neu, ${r.updated} Lesestände aktualisiert.`;
 
 function pick(kind, why) {                                  // muss synchron aus einem Tippen aufgerufen werden
-  pendingKey = null;
+  pendingKey = resumeKey;
   pickStart = now();
   dlog('Klick: ' + why);
   (kind === 'folder' ? $('#folderPicker') : $('#picker')).click();
@@ -636,6 +660,7 @@ function openGearPop(anchor = $('#settingsBtn')) {
   const problems = getProblems();
   const linked = comics.filter(c => handles.has(c.key)).length;
   openLpop(anchor, 'menu', [
+    updateAvailable ? mitem('refresh-cw', 'Neue Version installieren', () => { closeLpop(); applyUpdate(); }, 'verfügbar') : null,
     mitem('folder-check', FOLDER_PICK ? 'Ordner wählen' : 'Dateien wählen', () => { closeLpop(); pick(FOLDER_PICK ? 'folder' : 'files', 'Mehr: verbinden'); },
       comics.length ? `${linked} von ${comics.length}` : ''),
     FOLDER_PICK ? mitem('files', 'Einzelne Dateien wählen', () => { closeLpop(); pick('files', 'Mehr: Dateien'); }) : null,
@@ -645,6 +670,13 @@ function openGearPop(anchor = $('#settingsBtn')) {
     mitem('upload', 'Sicherung einspielen', () => { closeLpop(); $('#backupPicker').click(); }),
     el('div', { class: 'msep' }),
     mitem('circle-question-mark', 'Hilfe', () => { closeLpop(); openHelp(); }),
+    comics.some(c => c.isNew) ? mitem('check-check', 'Neu-Markierungen entfernen', async () => {
+      closeLpop();
+      const list = comics.filter(c => c.isNew);
+      for (const c of list) delete c.isNew;
+      await Promise.all(list.map(c => putComic(c).catch(dbFail)));
+      render();
+    }, String(comics.filter(c => c.isNew).length)) : null,
     mitem('sparkles', 'Gruppen aufräumen', () => { closeLpop(); openMergeSheet(); }, seriesInfo.suggestions.length ? `${seriesInfo.suggestions.length} Vorschläge` : ''),
     mitem('file-text', 'Protokoll', () => { closeLpop(); openLog(); }, (n => n ? `${n} Fehler` : '')(logStats().error)),
     el('p', { class: 'muted small ver' }, 'Version ' + BUILD + (debugOn ? ' · Debug' : '')),
@@ -669,14 +701,19 @@ function endSelect() { state.select = false; selected.clear(); render(); }
 async function bulkRead(read) {
   const list = comics.filter(c => selected.has(c.key));
   if (!list.length) return;
+  if (!read && list.some(c => c.lastRead > 0) && !confirm(`Lesestand von ${comicsN(list.length)} zurücksetzen?\nDie Seitenzahl, bei der du aufgehört hast, geht dabei verloren.`)) return;
   await setRead(list, read);
   endSelect();
 }
 async function bulkRemove() {
   const list = comics.filter(c => selected.has(c.key));
   if (!list.length || !confirm(`${comicsN(list.length)} aus der Bibliothek entfernen?\nDie Dateien selbst bleiben unverändert.`)) return;
-  for (const c of list) { await deleteComic(c.key); handles.delete(c.key); }
-  comics = comics.filter(c => !selected.has(c.key));
+  const gone = new Set();
+  for (const c of list) {
+    try { await deleteComic(c.key); gone.add(c.key); handles.delete(c.key); }
+    catch (e) { dbFail(e); break; }
+  }
+  comics = comics.filter(c => !gone.has(c.key));
   endSelect();
 }
 
@@ -699,7 +736,7 @@ function openHelp() {
         ['iCloud:', 'Liegt eine Datei nur in der Cloud, kann das erste Öffnen dauern. Während des Einlesens bleibt der Bildschirm an.']),
       part('Bibliothek',
         ['Weiterlesen:', 'oben das zuletzt gelesene Comic groß, daneben weitere angefangene (eines pro Serie). „Alle ›“ zeigt alle angefangenen.'],
-        ['Filter und Suche:', 'Alle, Ungelesen, Angefangen, Gelesen. Die Lupe sucht in Titel und Dateiname.'],
+        ['Filter und Suche:', 'Alle, Ungelesen, Angefangen, Gelesen. „Neu“ erscheint, wenn beim Ordner-Verbinden neue Comics dazugekommen sind (bis du sie öffnest oder unter Mehr die Markierung entfernst). Die Lupe sucht in Titel, Dateiname, Serie und Ordner.'],
         ['Darstellung (Regler-Symbol):', 'Raster oder Liste, Kartengröße von Winzig bis Groß, Sortierung, Gruppieren nach Ordner, Serie, Status, Format oder A–Z, gelesene Comics zeigen, abdunkeln oder ausblenden, alle Gruppen ein- oder ausklappen.'],
         ['Gruppen:', 'Kopfzeile antippen klappt sie auf oder zu. Der Doppelhaken markiert die ganze Gruppe als gelesen oder ungelesen.'],
         ['Auswählen (Häkchen-Symbol):', 'mehrere Comics antippen, dann Gelesen, Ungelesen, Serie oder Entfernen.'],
@@ -711,21 +748,22 @@ function openHelp() {
         ['Reihenfolge:', 'Innerhalb einer Serie nach Bandnummer, sonst nach Name.']),
       part('Lesen',
         ['Blättern:', 'Rand links oder rechts antippen oder wischen. Bei vergrößerter Seite scrollt das Antippen erst weiter.'],
-        ['Leisten:', 'Mitte antippen blendet Leisten ein und aus. Doppeltippen zoomt, zwei Finger zoomen frei, ein Finger verschiebt.'],
+        ['Leisten und Zoom:', 'Mitte antippen blendet Leisten ein und aus. Doppeltippen zoomt, zwei Finger zoomen frei, ein Finger verschiebt. Beim Umblättern bleibt der Zoom erhalten, die nächste Seite beginnt links oben (bei Manga rechts oben). Ganz herauszoomen setzt zurück.'],
         ['Schließen:', 'langes Wischen nach unten oder „Bibliothek“ oben links.'],
         ['Untere Leiste:', 'Übersicht (Vorschaubilder, nicht bei CBR), Kapitel, Anpassen, Doppelseite, Richtung, Ränder.'],
         ['Anpassen:', 'Füllen (Standard, Seite wird bis 15 % gestreckt, bleibt ganz sichtbar), Ganze Seite oder Breite. Gilt je Serie.'],
         ['Doppelseite:', 'Auto zeigt zwei Seiten nur im Querformat. Richtung „R → L“ ist für Manga (je Serie). Ränder schneidet weiße oder schwarze Ränder ab.'],
-        ['Springen:', 'auf „12 / 48“ tippen und die Seitenzahl eintippen, oder den Schieber ziehen.'],
+        ['Springen:', 'auf „12 / 48“ tippen und die Seitenzahl eintippen, oder den Schieber ziehen (hältst du an, siehst du die Seite). Nach einem Sprung erscheint oben links kurz „Seite N“, damit kommst du zurück.'],
+        ['Bildschirm:', 'Beim Lesen bleibt der Bildschirm an. Nach 20 Minuten ohne Eingabe darf er wieder ausgehen.'],
         ['Letzte Seite:', 'Am rechten Rand erscheint der nächste Band, antippen öffnet ihn. „Bibliothek“ führt zurück. Das „?“ oben im Reader erklärt alle Symbole.']),
       part('Sicherung und Daten',
         ['Wo liegt was:', 'Fortschritt, Cover und Einstellungen liegen nur im Speicher von Safari auf diesem Gerät. Die Comics bleiben in iCloud. Ein anderes Gerät hat eine eigene, leere Bibliothek.'],
         ['Risiko:', 'Bei knappem Speicher kann iOS Websitedaten löschen. Dann sind Lesestand und Serien weg, die Comics nicht.'],
-        ['Sicherung speichern:', 'Mehr → „Sicherung speichern“ legt Lesestand, Serien und Cover als Datei ab (ein Tippen, in iCloud sichern). Die App erinnert daran, wenn sie nicht aktuell ist.'],
+        ['Sicherung speichern:', 'Mehr → „Sicherung speichern“ legt Lesestand, Serien und Einstellungen als kleine Datei ab (ohne Cover und Comics) (ein Tippen, in iCloud sichern). Die App erinnert daran, wenn sie nicht aktuell ist.'],
         ['Einspielen:', 'Mehr → „Sicherung einspielen“. Liegt die Datei „comicreader-backup.json“ im Comic-Ordner, wird sie beim Ordner wählen automatisch eingespielt.'],
         ['Vollbild:', 'In Safari Teilen → „Zum Home-Bildschirm“, dann startet die App ohne Safari-Leisten.']),
       part('Updates und Probleme',
-        ['Update:', 'Die App prüft bei jedem Öffnen. Eine neue Version erscheint, wenn du sie ganz schließt und wieder öffnest. Die Version steht unten in der Bibliothek und unter Mehr.'],
+        ['Update:', 'Die App prüft bei jedem Öffnen. Ist noch nichts verbunden, lädt sie die neue Version selbst. Sind Comics verbunden, erscheint ein gelber Punkt am Zahnrad und eine Zeile mit „Aktualisieren“. Danach startet die App neu, du wählst den Ordner einmal erneut und das zuletzt geöffnete Comic geht auf derselben Seite weiter. Die Version steht unten in der Bibliothek und unter Mehr.'],
         ['Comic öffnet nicht:', 'Der Ordner ist nicht verbunden. Ordner erneut wählen.'],
         ['Fehlersuche:', 'Mehr → „Protokoll“ zeigt, was die App getan hat. „Kopieren“ oder „Teilen“ schickt es weiter.'],
         ['Kein Zugriff auf Dateien:', 'Dateien-App prüfen, ob der Ordner vollständig aus iCloud geladen ist.'])));
@@ -741,7 +779,7 @@ async function assignSeries(list, name) {
   name = name.trim().replace(/\s+/g, ' ');
   for (const c of list) {
     if (name) c.seriesManual = name; else delete c.seriesManual;
-    await putComic(c).catch(() => {});
+    await putComic(c).catch(dbFail);
   }
   dlog(`Serie ${name ? `„${name}“ zugewiesen` : 'auf automatisch gesetzt'}: ${list.length} Comics`);
   render();
@@ -856,25 +894,31 @@ function openProblems() {
 }
 
 // ---------------------------------------------------------------- Import
+let markNewImports = false;      // gesetzt, wenn die Bibliothek schon Comics hatte: dann sind neue Dateien "Neu"
 async function importFile(file) {
   const t0 = now();
   const comic = await openComic(file);
   dlog(`Import: ${file.name} (${(file.size / 1048576).toFixed(0)} MB) geöffnet in ${ms(t0)}`);
   try {
     const t1 = now();
-    const coverData = await makeCoverData(await comic.getPage(0));
-    dlog(`Import: Cover erzeugt in ${ms(t1)}, gesamt ${ms(t0)}`);
+    // Ist die erste Seite defekt, die nächsten versuchen; sonst ohne Cover importieren (Nachbearbeiten holt es später nach)
+    let coverData = null;
+    for (let i = 0; i < Math.min(3, comic.pageCount) && !coverData; i++) {
+      try { coverData = await makeCoverData(await comic.getPage(i)); }
+      catch (e) { dlog(`Import: Cover von Seite ${i + 1} nicht möglich: ${(e && e.message) || e}`, 'warn'); }
+    }
+    dlog(`Import: Cover ${coverData ? 'erzeugt' : 'fehlt'} in ${ms(t1)}, gesamt ${ms(t0)}`);
     const meta = await comic.readMeta();
     const rec = {
       key: fileKey(file), name: file.name, size: file.size,
       title: comic.title || metaTitle(meta) || titleFromName(file.name),
       format: comic.format, pages: comic.pageCount, chapters: comic.chapters || [],
-      page: 0, lastRead: 0, added: Date.now(), coverData, metaChecked: true,
+      page: 0, lastRead: 0, added: Date.now(), coverData, metaChecked: true, ...(markNewImports ? { isNew: true } : {}),
       index: comic.index || null,         // RAR: Kopfdaten-Index, damit das Öffnen nicht erneut alle Header liest
     };
     applyMeta(rec, meta);
     await putComic(rec);
-    comics.push(rec);
+    if (!comics.some(c => c.key === rec.key)) comics.push(rec);
     return rec;
   } finally {
     await comic.close();
@@ -899,15 +943,18 @@ async function backfillMeta() {
   dlog(`Nachbearbeiten: ${todo.length} Comics (Metadaten/Covers)`);
   for (const [i, rec] of todo.entries()) {
     showProgress(`Ergänze ${i + 1} von ${todo.length}: ${rec.name}`, i / todo.length);
+    let ok = false;
     try {
       const comic = await openComic(handles.get(rec.key), { index: rec.index });
       try {
         if (!rec.metaChecked) applyMeta(rec, await comic.readMeta());
         if (!rec.coverData) rec.coverData = await makeCoverData(await comic.getPage(0));
+        ok = true;
       } finally { await comic.close(); }
     } catch (e) { dlog(`Nachbearbeiten-Fehler: ${rec.name}: ${(e && e.message) || e}`, 'warn'); }
-    rec.metaChecked = true;
-    await putComic(rec).catch(() => {});
+    if (!ok && !rec.coverData && rec.metaChecked !== true) rec.metaChecked = false;      // nur nach erfolgreichem Lesen als erledigt zählen
+    if (ok) rec.metaChecked = true;
+    if (comics.includes(rec)) await putComic(rec).catch(dbFail);               // zwischenzeitlich entfernte nicht wieder anlegen
     if (!(i % 10)) render();
   }
   showProgress(null);
@@ -947,6 +994,7 @@ async function acquireWakeLock() {
 function releaseWakeLock() { if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; } }
 
 async function handleFiles(files) {
+  if (importing) { toast('Es läuft gerade ein Import. Bitte warten, bis er fertig ist.'); return; }
   const picked = [...files];
   const list = picked.filter(f => COMIC_RE.test(f.name) && !f.name.startsWith('._') && f.size > 0);
   let restored = null;
@@ -969,17 +1017,19 @@ async function handleFiles(files) {
   let first = null;
   for (const file of list) {
     const key = fileKey(file);
+    const dup = handles.get(key) === file || (fresh.some(f => fileKey(f) === key));
     handles.set(key, file);                            // Verbinden kostet nichts: nur merken, nicht lesen
     const rec = comics.find(c => c.key === key);
-    if (!rec) { fresh.push(file); continue; }
+    if (!rec) { if (!dup) fresh.push(file); continue; }
     const folder = folders.get(file);
     if (folder !== undefined && (rec.folder || '') !== folder) { rec.folder = folder; dirty.push(rec); }
     first = first || rec;
   }
   const renamed = await adoptRenamed(fresh, new Set(list.map(fileKey)), list.some(f => f.webkitRelativePath), folders);
-  await Promise.all(dirty.map(r => putComic(r).catch(() => {})));
+  await Promise.all(dirty.map(r => putComic(r).catch(dbFail)));
   render();
   const needMeta = comics.some(c => needsBackfill(c) && handles.has(c.key));
+  markNewImports = comics.length > 0;
   if (fresh.length || needMeta) { importing = true; await acquireWakeLock(); }
   try {
     for (const [i, file] of fresh.entries()) {
@@ -1012,9 +1062,9 @@ async function handleFiles(files) {
   if (errors.length) toast(`${comicsN(errors.length)} nicht lesbar (Details unter „Ansicht“). ${errors[0]}`, { error: true });
   else if (list.length > 1 || renamed) toast(`${comicsN(list.length)} verbunden${fresh.length ? `, ${fresh.length} neu indexiert` : ''}${renamed ? `, ${renamed} umbenannte erkannt (Lesestand bleibt)` : ''}.${restored ? ' ' + restoredText(restored) : ''}`);
   const wanted = pendingKey && comics.find(c => c.key === pendingKey);
-  if (wanted && handles.has(wanted.key)) { pendingKey = null; return startReading(wanted); }
+  if (wanted && handles.has(wanted.key)) { pendingKey = resumeKey = null; return startReading(wanted); }
   if (wanted && list.length === 1) { toast('Das war nicht die passende Datei. Bitte die Datei mit dem gleichen Namen wählen.', { error: true }); return; }
-  pendingKey = null;
+  pendingKey = resumeKey = null;
   if (list.length === 1 && first && !errors.length) startReading(first);
 }
 
@@ -1035,13 +1085,13 @@ async function adoptRenamed(fresh, pickedKeys, folderPick, folders) {
     const oldKey = rec.key, oldName = rec.name, oldSeries = seriesName(rec);
     const autoTitle = rec.title === titleFromName(oldName);
     handles.delete(oldKey);
-    await deleteComic(oldKey).catch(() => {});
     rec.key = fileKey(file);
     rec.name = file.name;
     if (autoTitle) rec.title = titleFromName(file.name);
     const folder = folders.get(file);
     if (folder !== undefined) rec.folder = folder;
-    await putComic(rec);
+    await putComic(rec);                                   // erst den neuen Datensatz sichern, dann den alten löschen
+    await deleteComic(oldKey).catch(dbFail);
     handles.set(rec.key, file);
     if (pendingKey === oldKey) pendingKey = rec.key;
     const newSeries = seriesName(rec);
@@ -1100,7 +1150,7 @@ async function continueWith(rec) {
   flushProgress();
   const old = reader.comic;
   active = rec;
-  if (comic.index && !rec.index) { rec.index = comic.index; putComic(rec).catch(() => {}); }
+  if (comic.index && !rec.index) { rec.index = comic.index; putComic(rec).catch(dbFail); }
   await reader.open(comic, { title: rec.title, startPage: rec.page >= rec.pages - 1 ? 0 : rec.page, prefs: prefsFor(rec) });
   if (old) old.close().catch(() => {});
 }
@@ -1124,7 +1174,14 @@ function openFromLibrary(key) {
   startReading(rec);
 }
 
+let opening = false;
 async function startReading(rec) {
+  if (opening || !$('#reader').hidden) return;                 // zweites Tippen während des Öffnens (iCloud) ignorieren
+  opening = true;
+  try { await openForReading(rec); } finally { opening = false; }
+}
+
+async function openForReading(rec) {
   toast('Öffne …', { sticky: true });
   const slowOpen = setTimeout(() => toast('Öffne … Dateien aus iCloud werden dabei erst geladen und brauchen etwas länger.', { sticky: true }), 3000);
   let comic;
@@ -1132,7 +1189,7 @@ async function startReading(rec) {
     const t0 = now();
     comic = await openComic(handles.get(rec.key), { index: rec.index });
     dlog(`Öffnen: ${rec.name} (${comic.format}, ${comic.pageCount} Seiten) in ${ms(t0)}`);
-    if (comic.index && !rec.index) { rec.index = comic.index; putComic(rec).catch(() => {}); }
+    if (comic.index && !rec.index) { rec.index = comic.index; putComic(rec).catch(dbFail); }
   } catch (e) {
     clearTimeout(slowOpen);
     hideToast();
@@ -1149,17 +1206,18 @@ async function startReading(rec) {
   await reader.open(comic, { title: rec.title, startPage: start, prefs: prefsFor(rec) });
 }
 
-function onPage(page) {
+function onPage(page, last = page) {
   if (!active) return;
-  active.page = page;
+  active.page = last >= active.pages - 1 ? last : page;           // Doppelseite: ist die letzte Seite im Paar, zählt der Band als gelesen
   active.lastRead = Date.now();
+  delete active.isNew;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(flushProgress, 800);
 }
 
 function flushProgress() {
   clearTimeout(saveTimer);
-  if (active) putComic(active).catch(() => {});
+  if (active) putComic(active).catch(dbFail);
 }
 
 function afterClose() {
@@ -1186,7 +1244,7 @@ if (!localStorage.getItem('cr.fitFill')) {
 }
 
 const reader = new Reader($('#reader'), {
-  onPage, onClose: afterClose,
+  onPage, onClose: afterClose, onUpdate: () => applyUpdate(),
   onPrefs: prefs => { if (active) savePrefs(active, prefs); },
   onEnd: () => {
     const next = active && nextComic(active);
@@ -1221,22 +1279,49 @@ $('#backupPicker').addEventListener('change', async e => {
 });
 $('#search').addEventListener('input', e => { state.query = e.target.value; render(); });
 
-comics = await allComics();
-await migrateCovers();
+/** Update einspielen: Lesestand sichern, merken, was gerade offen war, neu laden. Nach dem Neustart führt der Ordner-Dialog direkt dorthin zurück. */
+async function applyUpdate() {
+  const resume = active ? { key: active.key, page: active.page, at: Date.now() } : null;
+  clearTimeout(saveTimer);
+  if (active) await putComic(active).catch(dbFail);
+  try { resume ? localStorage.setItem('cr.resume', JSON.stringify(resume)) : localStorage.removeItem('cr.resume'); } catch { /* ignorieren */ }
+  dlog(`Update wird eingespielt${resume ? ` (zurück zu ${resume.key}, Seite ${resume.page + 1})` : ''}`);
+  location.reload();
+}
+
+try {
+  comics = await allComics();
+  await migrateCovers();
+} catch (e) {
+  dlog('Datenbank nicht verfügbar: ' + ((e && e.message) || e), 'error');
+  toast('Die Bibliothek konnte nicht geöffnet werden (privater Modus oder Speicher gesperrt?). Lesestand wird nicht gespeichert.', { error: true });
+}
 render();
+// Nach einem Update: das zuvor geöffnete Comic merken, der nächste Ordner-Dialog öffnet es wieder (Safari erlaubt den Dialog nicht ohne Tippen)
+try {
+  const r = JSON.parse(localStorage.getItem('cr.resume') || 'null');
+  localStorage.removeItem('cr.resume');
+  const rec = r && Date.now() - r.at < 10 * 60 * 1000 && comics.find(c => c.key === r.key);
+  if (rec) {
+    pendingKey = resumeKey = rec.key;
+    toast(`Aktualisiert. Ordner verbinden, dann geht es bei „${rec.title}“ auf Seite ${rec.page + 1} weiter.`, { sticky: true });
+    setTimeout(() => { if (resumeKey === rec.key && !handles.size) hideToast(); }, 15000);
+  }
+} catch { /* ignorieren */ }
 $('#version').textContent = 'Version ' + BUILD;
 dlog(`Start: Version ${BUILD} · ${navigator.standalone ? 'Home-Bildschirm' : 'Browser'} · ${innerWidth}×${innerHeight} · Ordnerwahl ${FOLDER_PICK ? 'ja' : 'nein'} · ${comics.length} Comics · ${navigator.userAgent}`);
 
 // Offline-Fähigkeit: nur über HTTPS (oder mit ?sw=1 lokal), damit lokale Entwicklung nicht gecacht wird
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || new URLSearchParams(location.search).has('sw'))) {
   const hadController = !!navigator.serviceWorker.controller;
-  let reloadWanted = false;
-  // Neue App-Version erkannt: neu laden, sobald man nicht gerade liest
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!hadController) return;
-    if ($('#reader').hidden) location.reload(); else reloadWanted = true;
-  });
-  addEventListener('cr-reader-closed', () => { if (reloadWanted) location.reload(); });
+  // Neue App-Version erkannt: neu laden, aber nur wenn dabei nichts verloren geht. Ein Neuladen vergisst die verbundenen Dateien
+  // (Safari merkt sie sich nicht) und bricht einen Import ab. Dann erst beim nächsten Start.
+  const safeToReload = () => $('#reader').hidden && !importing && handles.size === 0;
+  const updateReady = () => {
+    if (safeToReload()) { location.reload(); return; }
+    if (!updateAvailable) { updateAvailable = true; dlog('Neue Version bereit, wartet auf Tipp (Dateien verbunden, Import oder Reader offen)'); reader.setUpdate(true); render(); }
+  };
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) updateReady(); });
   navigator.serviceWorker.register('sw.js').then(reg => {
     // Die Home-Bildschirm-App wird beim Öffnen oft nur "aufgeweckt": deshalb bei jedem Sichtbarwerden nach Updates fragen
     document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });

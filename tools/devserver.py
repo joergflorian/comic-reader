@@ -45,17 +45,30 @@ def append(client, sid, lines):
 
 
 class Handler(SimpleHTTPRequestHandler):
+    def do_GET(self):
+        # Der Server lauscht im ganzen WLAN (nötig für den iPad-Test): Repository-Interna und Protokolle nicht ausliefern
+        if self.path.split('?')[0].startswith(('/.git', '/logs')):
+            self.send_error(404)
+            return
+        super().do_GET()
+
     def do_POST(self):
         if self.path != '/log':
             self.send_error(404)
             return
-        length = min(int(self.headers.get('Content-Length', 0)), MAX_BODY)
+        try:
+            length = int(self.headers.get('Content-Length', 0))
+        except ValueError:
+            length = -1
+        if length < 0 or length > MAX_BODY:
+            self.send_error(413 if length > MAX_BODY else 400)
+            return
         body = self.rfile.read(length).decode('utf-8', 'replace')
         sid, lines = '-', []
         try:
             data = json.loads(body)
             sid = str(data.get('sid', '-'))[:12]
-            lines = [str(x)[:700] for x in data.get('lines', [])][:200]
+            lines = [str(x)[:700].replace('\r', ' ').replace('\n', ' ') for x in data.get('lines', [])][:200]
         except (ValueError, AttributeError):          # alter Stil: eine einzelne Zeile als Text
             lines = [datetime.now().strftime('%H:%M:%S') + ' ' + body[:700]]
         append(self.client_address[0], sid, lines)

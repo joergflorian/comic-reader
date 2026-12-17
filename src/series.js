@@ -24,6 +24,7 @@ export function seriesOf(fileName) {
 export function seriesKey(name) {
   const k = String(name).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
     .replace(/['’`´]/g, '')
+    .replace(/[\u2010-\u2015\u2018\u201C-\u201F]/g, ' ')          // typografische Striche und Anführungszeichen wie normale Trenner
     .replace(/&/g, ' and ')
     .replace(/[^a-z0-9À-￿]+/g, ' ')
     .replace(/^(the|a|an|der|die|das|le|la|les)\s+(?=\S)/, '')
@@ -42,7 +43,7 @@ export function seriesKey(name) {
 //                  - gemeinsamer Anfang mehrerer Serien: "Event Horizon Inferno" + "Event Horizon Dark Descent" -> "Event Horizon"
 //                  - zwei Buchstaben Unterschied in einem langen Wort (ab 8 Buchstaben)
 
-const DESC = /^(\d+|i{1,3}|iv|vi{0,3}|ix|x{1,3}|xi{1,3}|xiv|xv|one|two|three|four|five|six|seven|eight|nine|ten|part|parts|teil|book|buch|volume|vol|band|bd|tome|issue|chapter|kapitel|deluxe|edition|omnibus|collection|complete|hc|tpb|anniversary|special|library|compendium|integral|gesamtausgabe|ausgabe|premiere|expanded|ultimate|oversized|absolute)$/;
+const DESC = /^(\d{1,2}|i{1,3}|iv|vi{0,3}|ix|x{1,3}|xi{1,3}|xiv|xv|one|two|three|four|five|six|seven|eight|nine|ten|part|parts|teil|book|buch|volume|vol|band|bd|tome|issue|chapter|kapitel|deluxe|edition|omnibus|collection|complete|hc|tpb|anniversary|special|library|compendium|integral|gesamtausgabe|ausgabe|premiere|expanded|ultimate|oversized|absolute)$/;
 
 function distance(a, b, max) {
   if (Math.abs(a.length - b.length) > max) return max + 1;

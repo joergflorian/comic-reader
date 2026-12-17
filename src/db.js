@@ -13,22 +13,36 @@ function open() {
     dbPromise = new Promise((resolve, reject) => {
       const req = indexedDB.open(DB_NAME, 1);
       req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: 'key' });
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const db = req.result;
+        // Verbindung verloren (Safari beendet sie im Hintergrund) oder andere Version: beim nächsten Zugriff neu öffnen
+        db.onclose = db.onversionchange = () => { dbPromise = null; try { db.close(); } catch {} };
+        resolve(db);
+      };
+      req.onerror = () => { dbPromise = null; reject(req.error); };
+      req.onblocked = () => { dbPromise = null; reject(new Error('Datenbank blockiert')); };
     });
   }
   return dbPromise;
 }
 
-async function run(mode, fn) {
-  const db = await open();
-  return new Promise((resolve, reject) => {
+function attempt(mode, fn) {
+  return open().then(db => new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, mode);
     const result = fn(tx.objectStore(STORE));
     tx.oncomplete = () => resolve(result && 'result' in result ? result.result : undefined);
     tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(tx.error);
-  });
+  }));
+}
+
+async function run(mode, fn) {
+  try { return await attempt(mode, fn); }
+  catch (err) {
+    // Ungültige Verbindung (InvalidStateError): einmal neu öffnen und wiederholen
+    if (err && err.name === 'InvalidStateError') { dbPromise = null; return attempt(mode, fn); }
+    throw err;
+  }
 }
 
 export const fileKey = file => `${file.name}|${file.size}`;

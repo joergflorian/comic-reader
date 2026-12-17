@@ -32,9 +32,25 @@ export function parseBackup(text) {
   try { data = JSON.parse(text); } catch { throw new Error('Keine gültige Sicherung (kein JSON).'); }
   if (!data || data.app !== 'comic-reader' || !Array.isArray(data.comics)) throw new Error('Keine Sicherung dieser App.');
   if (data.version > 1) throw new Error('Die Sicherung stammt aus einer neueren Version der App.');
-  data.comics = data.comics.filter(c => c && typeof c.key === 'string' && c.key && typeof c.name === 'string'
-    && Number.isFinite(c.pages) && c.pages > 0);
+  data.comics = data.comics.map(cleanComic).filter(Boolean);
   return data;
+}
+
+const STR = ['title', 'format', 'series', 'seriesManual', 'folder'];
+const NUM = ['size', 'page', 'lastRead', 'added'];
+/** Übernimmt nur bekannte Felder mit passendem Typ: eine beschädigte oder von Hand bearbeitete Datei darf die Bibliothek nicht lahmlegen. */
+function cleanComic(c) {
+  if (!c || typeof c !== 'object' || typeof c.key !== 'string' || !c.key || typeof c.name !== 'string' || !c.name) return null;
+  if (!Number.isFinite(c.pages) || c.pages <= 0 || c.pages > 100000) return null;
+  const out = { key: c.key, name: c.name, pages: Math.floor(c.pages) };
+  for (const f of STR) if (typeof c[f] === 'string') out[f] = c[f];
+  for (const f of NUM) if (Number.isFinite(c[f]) && c[f] >= 0) out[f] = c[f];
+  if (Number.isFinite(c.number)) out.number = c.number;
+  if (typeof c.manga === 'boolean') out.manga = c.manga;
+  if (typeof c.metaChecked === 'boolean') out.metaChecked = c.metaChecked;
+  if (Array.isArray(c.chapters)) out.chapters = c.chapters.filter(x => x && typeof x.title === 'string' && Number.isFinite(x.start));
+  if (!out.format) out.format = /\.(cbr|rar)$/i.test(c.name) ? 'cbr' : /\.pdf$/i.test(c.name) ? 'pdf' : 'cbz';
+  return out;
 }
 
 /**

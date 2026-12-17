@@ -1,5 +1,15 @@
 # Änderungen
 
+## 1.0.35 RC (2026-12-17)
+
+- Update-Anzeige: gelber Punkt am Zahnrad, Zeile „Neue Version verfügbar“ mit Knopf „Aktualisieren“ (auch unter Mehr) und Chip „Update“ im Reader. Nach dem Neustart führt der Ordner-Dialog zum zuletzt geöffneten Comic auf dieselbe Seite zurück. Die App lädt nicht mehr ungefragt neu, wenn dabei die verbundenen Dateien verloren gingen
+- Neu: „Neu“-Markierung und Filter für zuletzt hinzugefügte Comics, Suche auch in Serie und Ordner, Zoom bleibt beim Umblättern, Bildschirm bleibt beim Lesen an, Rücksprung-Chip nach einem Seitensprung
+- Sicherungs-Erinnerung erscheint wieder, auch wenn Comics nicht verbunden sind (gelber Punkt am Zahnrad)
+- Review-Korrekturen: Doppelseiten werden am Ende als gelesen gewertet; defekte Seiten werden übersprungen statt zu hängen; Datenbankfehler werden gemeldet und die Verbindung neu aufgebaut; doppelter Import und Datenverlust beim Umbenennen verhindert; beschädigte Sicherungsdateien legen die Bibliothek nicht mehr lahm; Serien-Erkennung (Gedankenstriche, Alias-Ketten, Jahreszahlen im Titel); CBZ mit „./“-Pfaden, beschädigte RAR-Header und große PDF-Seiten werden sicher behandelt; Service Worker holt beim Installieren frische Dateien
+- Dokumentation: Benutzerhandbuch, Architektur, Datenmodell, Entwicklung, Entscheidungen, Datenschutz; README neu; MIT-Lizenz
+- Entwicklung: `release.mjs` prüft vor dem Schreiben, der Testserver liefert `.git` und Protokolle nicht aus
+
+
 ## 1.0.34 RC (2026-12-17)
 
 - Seitenschieber im Reader: Bleibt der Finger beim Ziehen stehen, zeigt das Feld die Seite selbst als Vorschau statt nur der Nummer

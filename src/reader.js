@@ -128,6 +128,10 @@ export class Reader {
     this.scrub = el('div', { class: 'scrub', hidden: '' }, this.scrubImg, this.scrubText);
     this.scrubCache = new Map();    // Seite -> Vorschau-URL (nur während des Ziehens)
     this.scrubSession = 0;
+    this.upd = el('button', { class: 'update-chip', type: 'button', hidden: '' }, icon('refresh-cw'), 'Update');          // neue App-Version bereit
+    this.upd.onclick = () => this.hooks.onUpdate && this.hooks.onUpdate();
+    this.back = el('button', { class: 'jump-back', type: 'button', hidden: '' });   // "Zurück zu Seite N" nach einem Sprung
+    this.wake = null;
     this.nextTab = el('div', { class: 'next-tab', hidden: '' });   // nächster Band am Rand der letzten Seite
     this.barRow = el('div', { class: 'bar-row' }, this.slider, this.posEl);
 
@@ -160,7 +164,7 @@ export class Reader {
     this.sheetBody = el('div', { class: 'sheet-body pop', role: 'listbox', 'aria-label': 'Kapitel' });
     this.sheet.append(this.sheetBody);
 
-    r.append(this.stage, this.spinner, this.message, this.scrub, this.nextTab, this.topBar, this.bottomBar, this.sheet, this.help);
+    r.append(this.stage, this.spinner, this.message, this.scrub, this.nextTab, this.back, this.upd, this.topBar, this.bottomBar, this.sheet, this.help);
   }
 
   /** Doppelseite und Ränder gelten überall, Richtung und Anpassung pro Serie. */
@@ -273,6 +277,13 @@ export class Reader {
 
   async open(comic, { title = '', startPage = 0, prefs = {} } = {}) {
     this.clearCaches();
+    this.closeGrid && this.closeGrid();
+    clearTimeout(this.barTimer);
+    this.current = null;
+    this.failedAt = null;
+    this.page = startPage;
+    this.pointers.clear();
+    this.gesture = null;
     this.token++;
     this.comic = comic;
     this.prefs = { ...prefs };
@@ -282,10 +293,14 @@ export class Reader {
     this.root.hidden = false;
     this.sheet.hidden = true;
     this.hideEnd();
+    this.hideBack();
+    this.wakeFailed = false;
+    this.keepAwake();
     this.setBars(true);
     this.applyDirection();
     this.refreshTools();
     await this.show(clamp(startPage, 0, comic.pageCount - 1));
+    if (this.comic !== comic) return;                                   // inzwischen geschlossen oder ein anderer Band geöffnet
     if (!localStorage.getItem(HELP_KEY)) this.showHelp();               // beim allerersten Lesen die Bedienung zeigen
     else this.barTimer = setTimeout(() => this.setBars(false), 2500);
   }
@@ -295,11 +310,14 @@ export class Reader {
     this.token++;
     this.comic = null;
     this.current = null;
+    this.closeGrid && this.closeGrid();
     clearTimeout(this.barTimer);
     this.content.replaceChildren();
     this.clearCaches();
     this.hideEnd();
     this.hideHelp();
+    this.hideBack();
+    this.allowSleep();
     this.root.hidden = true;
     this.hooks.onClose && this.hooks.onClose();
     if (comic) { try { await comic.close(); } catch { /* ignorieren */ } }
@@ -343,7 +361,7 @@ export class Reader {
       await img.decode();
     } catch {
       await new Promise((res, rej) => {
-        if (img.complete && img.naturalWidth) return res();
+        if (img.complete) return img.naturalWidth ? res() : rej(new Error('Bild nicht lesbar'));      // defekt: sofort melden, nicht auf Ereignisse warten
         img.onload = res;
         img.onerror = () => rej(new Error('Bild nicht lesbar'));
       }).catch(e => { URL.revokeObjectURL(url); throw e; });
@@ -388,12 +406,12 @@ export class Reader {
   }
 
   // ------------------------------------------------------------------ Anzeigen
-  async show(p, { single = false, atEnd = false } = {}) {
+  async show(p, { single = false, atEnd = false, keep = false } = {}) {
     if (!this.comic) return;
     const total = this.comic.pageCount;
     p = clamp(p, 0, total - 1);
     const token = ++this.token;
-    const slow = setTimeout(() => { this.spinner.hidden = false; }, 200);
+    const slow = setTimeout(() => { if (token === this.token) this.spinner.hidden = false; }, 200);
     let hinted = false;
     const hint = setTimeout(() => {                              // iCloud-Dateien werden beim ersten Zugriff erst geladen
       if (token !== this.token) return;
@@ -415,16 +433,24 @@ export class Reader {
       if (wantPair && imgs.some(im => im.naturalWidth > im.naturalHeight)) { pages = [p]; imgs = [imgs[0]]; }   // Breite Seite allein
       this.current = { pages, imgs };
       this.page = p;
-      this.zoom = 1; this.tx = 0; this.ty = 0;
+      this.failedAt = null;
+      // Beim Umblättern bleibt ein eingestellter Zoom erhalten (Seite beginnt in der Leseecke, beim Zurückblättern am Ende)
+      const keepZoom = keep && this.zoom > 1.05;
+      if (!keepZoom) this.zoom = 1;
+      this.tx = 0; this.ty = 0;
       this.layout();
       if (atEnd) this.jumpToEnd();
+      else if (keepZoom) this.jumpToStart();
       this.updateChrome();
       this.updateNext();
-      this.hooks.onPage && this.hooks.onPage(p, total);
+      this.hooks.onPage && this.hooks.onPage(p, p + pages.length - 1);
+      if (this.comic) this.keepAwake();                     // setzt auch den Leerlauf-Zähler zurück
       this.trim(p);
       this.prefetch(p + pages.length);
     } catch (e) {
       if (token !== this.token) return;
+      if (!single && !atEnd && p > 0 && this.wantsSpread()) return this.show(p, { single: true, keep });     // eine Seite des Paars defekt: Seiten einzeln versuchen
+      this.failedAt = p;
       this.message.textContent = `Seite ${p + 1} konnte nicht geladen werden: ${e && e.message ? e.message : e}. Antippen zum Wiederholen.`;
       this.message.hidden = false;
       this.message.onclick = () => this.show(p, { single });
@@ -539,6 +565,14 @@ export class Reader {
     return false;
   }
 
+  /** Nach dem Umblättern bei erhaltenem Zoom an den Anfang der Seite (links oben, bei Manga rechts oben). */
+  jumpToStart() {
+    const SW = this.stage.clientWidth, k = this.baseScale * this.zoom;
+    this.ty = 0;
+    this.tx = this.settings.rtl ? Math.min(0, SW - this.cw * k * this.stretch) : 0;
+    this.apply();
+  }
+
   /** Nach dem Zurückblättern ans Ende der vorherigen Seite springen (bei Breiten-Anpassung/Zoom). */
   jumpToEnd() {
     const sc = this.scrollable();
@@ -572,7 +606,7 @@ export class Reader {
       const v = parseInt(input.value, 10);
       input.remove();
       this.posEl.hidden = false;
-      if (go && v >= 1) this.show(Math.min(v, n) - 1);
+      if (go && v >= 1) { this.markJump(this.page, Math.min(v, n) - 1); this.show(Math.min(v, n) - 1); }
     };
     input.addEventListener('keydown', e => {
       if (e.key === 'Enter') finish(true);
@@ -586,16 +620,23 @@ export class Reader {
     const n = this.comic.pageCount;
     const urls = new Map();
     const overlay = el('div', { class: 'grid-overlay' });
-    const closeGrid = () => { io.disconnect(); for (const u of urls.values()) URL.revokeObjectURL(u); overlay.remove(); };
+    let closed = false;
+    const closeGrid = () => {
+      closed = true; queue.length = 0;
+      io.disconnect(); for (const u of urls.values()) URL.revokeObjectURL(u); overlay.remove();
+      if (this.closeGrid === closeGrid) this.closeGrid = null;
+    };
+    this.closeGrid = closeGrid;
     const list = el('div', { class: 'thumbs' });
     overlay.append(el('div', { class: 'grid-head' }, el('h2', {}, 'Seiten'), el('button', { class: 'btn', type: 'button', onclick: closeGrid }, 'Schließen')), list);
 
     let busy = 0; const queue = [];
     const pump = () => {
       while (busy < 2 && queue.length) {
-        const [i, cell] = queue.shift();
+        const [i, cell] = queue.pop();                   // zuletzt sichtbar gewordene Zelle zuerst
+        if (!cell.isConnected) continue;
         busy++;
-        this.thumb(i).then(url => { urls.set(i, url); cell.replaceChildren(el('img', { src: url, alt: '' }), el('span', {}, String(i + 1))); })
+        this.thumb(i).then(url => { if (closed) { URL.revokeObjectURL(url); return; } urls.set(i, url); cell.replaceChildren(el('img', { src: url, alt: '' }), el('span', {}, String(i + 1))); })
           .catch(() => { cell.classList.add('failed'); })
           .finally(() => { busy--; pump(); });
       }
@@ -611,7 +652,7 @@ export class Reader {
 
     for (let i = 0; i < n; i++) {
       const cell = el('button', { class: 'thumb' + (i === this.page ? ' current' : ''), type: 'button', 'data-i': String(i), 'aria-label': `Seite ${i + 1}`,
-        onclick: () => { closeGrid(); this.show(i); } }, el('span', {}, String(i + 1)));
+        onclick: () => { closeGrid(); this.markJump(this.page, i); this.show(i); } }, el('span', {}, String(i + 1)));
       list.append(cell);
       io.observe(cell);
     }
@@ -676,6 +717,7 @@ export class Reader {
     canvas.getContext('2d').drawImage(bmp, 0, 0, w, h);
     if (bmp.close) bmp.close();
     const out = await new Promise((res, rej) => canvas.toBlob(b => b ? res(b) : rej(new Error('Miniatur')), 'image/jpeg', 0.7));
+    canvas.width = canvas.height = 0;                       // Speicher des Canvas sofort freigeben (Safari räumt sonst spät)
     return URL.createObjectURL(out);
   }
 
@@ -687,26 +729,71 @@ export class Reader {
     if (this.comic) this.show(this.page);
   }
 
+  // ------------------------------------------------------------------ Rücksprung nach einem Sprung
+  /** Nach einem Sprung um mehr als 2 Seiten (Schieber, Seitenzahl, Übersicht) kurz "Zurück zu Seite N" anbieten. */
+  markJump(from, to) {
+    if (from == null || !this.comic || Math.abs(to - from) < 3) return;
+    this.back.replaceChildren(icon('undo-2'), `Seite ${from + 1}`);
+    this.back.setAttribute('aria-label', `Zurück zu Seite ${from + 1}`);
+    this.back.onclick = () => { this.hideBack(); this.show(from); };
+    this.back.hidden = false;
+    clearTimeout(this.backTimer);
+    this.backTimer = setTimeout(() => this.hideBack(), 10000);
+  }
+
+  hideBack() { clearTimeout(this.backTimer); this.back.hidden = true; }
+
+  /** Die App meldet, dass eine neue Version bereit ist: Chip im Reader zeigen. */
+  setUpdate(on) { this.upd.hidden = !on; this.upd.setAttribute('aria-label', 'Neue Version installieren'); }
+
+  // ------------------------------------------------------------------ Bildschirm anlassen beim Lesen
+  /** Hält den Bildschirm beim Lesen an. Nach 20 Minuten ohne Umblättern oder Tippen wird wieder freigegeben (Akku). */
+  async keepAwake() {
+    this.wakeIdle();
+    if (!navigator.wakeLock || this.wake || this.wakePending || this.wakeFailed || !this.comic || document.hidden) return;
+    this.wakePending = true;
+    try {
+      const lock = await navigator.wakeLock.request('screen');
+      if (!this.comic) { lock.release().catch(() => {}); return; }
+      this.wake = lock;
+      lock.addEventListener('release', () => { if (this.wake === lock) this.wake = null; });
+      dlog('Bildschirm bleibt beim Lesen an');
+    } catch (e) { this.wakeFailed = true; dlog('Bildschirm anlassen beim Lesen nicht möglich: ' + ((e && e.message) || e), 'warn'); }
+    finally { this.wakePending = false; }
+  }
+
+  allowSleep() {
+    clearTimeout(this.wakeTimer);
+    if (this.wake) { this.wake.release().catch(() => {}); this.wake = null; }
+  }
+
+  wakeIdle() {
+    clearTimeout(this.wakeTimer);
+    this.wakeTimer = setTimeout(() => { if (this.wake) dlog('Bildschirm darf wieder ausgehen (20 Minuten ohne Eingabe)'); this.allowSleep(); }, 20 * 60 * 1000);
+  }
+
   // ------------------------------------------------------------------ Navigation
   next() {
-    if (!this.current) return;
-    const target = this.page + this.current.pages.length;
+    if (!this.current) { if (this.comic && this.failedAt != null) this.show(this.failedAt + 1, { single: true }); return; }
+    let target = this.page + this.current.pages.length;
+    if (target === this.failedAt) target++;                       // defekte Seite überspringen statt immer wieder zu laden
     if (target >= this.comic.pageCount) return this.showEnd();
-    this.show(target);
+    this.show(target, { keep: true });
   }
 
   async prev() {
     if (!this.current) return;
-    const t = this.page - 1;
+    let t = this.page - 1;
+    if (t === this.failedAt) t--;
     if (t < 0) return this.flash('Erste Seite');
     if (t >= 1 && this.wantsSpread()) {
       try {
         const [a, b] = await Promise.all([this.image(t - 1, true), this.image(t, true)]);
-        if (t - 1 >= 1 && a.naturalWidth <= a.naturalHeight && b.naturalWidth <= b.naturalHeight) return this.show(t - 1);
+        if (t - 1 >= 1 && a.naturalWidth <= a.naturalHeight && b.naturalWidth <= b.naturalHeight) return this.show(t - 1, { keep: true, atEnd: true });
       } catch { /* dann einzeln */ }
-      return this.show(t, { single: true, atEnd: true });
+      return this.show(t, { single: true, atEnd: true, keep: true });
     }
-    this.show(t, { single: true, atEnd: true });
+    this.show(t, { single: true, atEnd: true, keep: true });
   }
 
   /** Visuelle Richtung -> Seitenrichtung (bei Manga vertauscht). */
@@ -717,7 +804,7 @@ export class Reader {
     this.message.hidden = false;
     this.message.onclick = null;
     clearTimeout(this.flashTimer);
-    this.flashTimer = setTimeout(() => { this.message.hidden = true; }, 1200);
+    this.flashTimer = setTimeout(() => { this.message.hidden = true; }, Math.max(1200, text.length * 55));
   }
 
   /** Am Ende des Bandes: kein Dialog in der Mitte, nur die Randkarte kurz hervorheben (sie steht auf der letzten Seite ohnehin da). */
@@ -770,20 +857,31 @@ export class Reader {
     st.addEventListener('pointercancel', e => this.onUp(e, true));
     st.addEventListener('wheel', e => this.onWheel(e), { passive: false });
     st.addEventListener('contextmenu', e => e.preventDefault());
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && this.comic && !this.root.hidden) this.keepAwake(); });
     // Safari-eigenes Seiten-Zoomen verhindern
     for (const t of ['gesturestart', 'gesturechange', 'gestureend']) st.addEventListener(t, e => e.preventDefault());
 
     this.slider.addEventListener('input', () => {
+      if (this.dragFrom == null) this.dragFrom = this.page;
       const text = `${this.slider.value} / ${this.comic ? this.comic.pageCount : ''}`;
       this.posEl.textContent = text;
       this.scrubText.textContent = text;
       this.scrub.hidden = false;
       this.scrubPreview(Number(this.slider.value) - 1);
     });
-    this.slider.addEventListener('change', () => { this.scrubEnd(); this.show(Number(this.slider.value) - 1, { single: false }); });
+    this.slider.addEventListener('change', () => {
+      const from = this.dragFrom, to = Number(this.slider.value) - 1;
+      this.dragFrom = null;
+      this.scrubEnd();
+      this.markJump(from, to);
+      this.show(to, { single: false });
+    });
 
     addEventListener('keydown', e => {
       if (!this.comic || this.root.hidden || !this.sheet.hidden || (e.target && e.target.type === 'number')) return;
+      if (this.closeGrid) { if (e.key === 'Escape') this.closeGrid(); return; }               // Seitenübersicht offen: Tasten gehören ihr
+      const tag = e.target && e.target.tagName;
+      if (tag === 'BUTTON' || tag === 'INPUT' || tag === 'SELECT') { if (e.key === ' ' || e.key === 'Enter' || e.key.startsWith('Arrow')) return; }   // Bedienelement hat den Fokus
       const k = e.key;
       if (!this.help.hidden) { if (k === 'Escape' || k === 'Enter' || k === ' ') { e.preventDefault(); this.hideHelp(); } return; }
       if (k === 'ArrowRight') this.turn('right');

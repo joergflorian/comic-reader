@@ -1,4 +1,4 @@
-// Einheitliche Schnittstelle für CBZ/ZIP, CBR (RAR5) und PDF.
+// Einheitliche Schnittstelle für CBZ/ZIP, CBR (RAR4 und RAR5) und PDF.
 //   const comic = await openComic(file);
 //   comic.pageCount, comic.format, comic.title
 //   const blob = await comic.getPage(i);   // Bild-Blob der Seite i
@@ -12,7 +12,7 @@ export class UnsupportedComicError extends Error {}
 
 const IMG_RE = /\.(jpe?g|png|webp|gif|avif|bmp)$/i;
 const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif', bmp: 'image/bmp' };
-const JUNK_RE = /(^|\/)(__MACOSX(\/|$)|\.[^/]*(\/|$))/;
+const JUNK_RE = /(^|\/)(__MACOSX(\/|$)|\.[^/.][^/]*(\/|$)|(__proto__|constructor|prototype)(\/|$))/;   // versteckte Dateien (nicht "./" und "../"), Mac-Reste, gefährliche Namen
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
 const COMICINFO_RE = /(^|\/)ComicInfo\.xml$/i;
@@ -256,16 +256,21 @@ async function openPdf(file) {
     getPage: i => gate(async () => {
       const page = await doc.getPage(i + 1);
       const base = page.getViewport({ scale: 1 });
-      const scale = Math.min(4, Math.max(0.5, 2000 / Math.max(base.width, 1)));      // ca. 2000 px Breite
+      let scale = Math.min(4, Math.max(0.5, 2000 / Math.max(base.width, 1)));        // ca. 2000 px Breite
+      const MAX_PIXELS = 12e6;                                                       // iOS-Safari begrenzt die Canvas-Fläche (ca. 16,7 Mio.)
+      const area = base.width * base.height * scale * scale;
+      if (area > MAX_PIXELS) scale *= Math.sqrt(MAX_PIXELS / area);
       const vp = page.getViewport({ scale });
       const canvas = document.createElement('canvas');
-      canvas.width = Math.round(vp.width);
-      canvas.height = Math.round(vp.height);
-      await page.render({ canvas, canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
-      const blob = await new Promise((res, rej) => canvas.toBlob(b => b ? res(b) : rej(new Error('PDF-Seite konnte nicht gerendert werden')), 'image/jpeg', 0.9));
-      page.cleanup();
-      canvas.width = canvas.height = 0;
-      return blob;
+      try {
+        canvas.width = Math.max(1, Math.round(vp.width));
+        canvas.height = Math.max(1, Math.round(vp.height));
+        await page.render({ canvas, canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+        return await new Promise((res, rej) => canvas.toBlob(b => b ? res(b) : rej(new Error('PDF-Seite konnte nicht gerendert werden')), 'image/jpeg', 0.9));
+      } finally {
+        page.cleanup();
+        canvas.width = canvas.height = 0;
+      }
     }),
     close: () => task.destroy(),
   };
