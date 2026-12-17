@@ -11,7 +11,7 @@ import { dlog, now, ms } from './debug.js';
 import { seriesOf } from './series.js';
 import { el } from './dom.js';
 
-const BUILD = '12 (17.12.2026)';
+const BUILD = '13 (17.12.2026)';
 const $ = sel => document.querySelector(sel);
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -35,6 +35,7 @@ const state = {
   group: localStorage.getItem('cr.group') || 'series',
   filter: localStorage.getItem('cr.filter') || 'all',
   size: localStorage.getItem('cr.size') || 'm',
+  hideRead: localStorage.getItem('cr.hideRead') === '1',     // gelesene Comics ausblenden
   query: '',
   select: false,
 };
@@ -205,11 +206,17 @@ function render() {
   $('#library').style.setProperty('--card-min', (SIZES[state.size] || 150) + 'px');
   $('#library').classList.toggle('selecting', state.select);
   const grid = $('#grid');
-  const list = visibleComics();
+  const full = visibleComics();
+  // Gelesene ausblenden (nicht bei der Suche und nicht im Filter "Gelesen", sonst fände man sie nicht mehr)
+  const hide = state.hideRead && state.filter !== 'read' && !state.query.trim();
+  const list = hide ? full.filter(c => !isRead(c)) : full;
+  const hiddenN = full.length - list.length;
+  const showAll = el('button', { class: 'btn', type: 'button', onclick: () => setHideRead(false) }, 'Einblenden');
+  const hint = hiddenN ? el('p', { class: 'muted none hidden-hint' }, `${comicsN(hiddenN)} gelesen und ausgeblendet. `, showAll) : null;
   if (!list.length && comics.length) {
-    grid.replaceChildren(el('p', { class: 'muted none' }, 'Keine Comics in dieser Ansicht.'));
+    grid.replaceChildren(hiddenN ? el('p', { class: 'muted none' }, 'Alles gelesen ✓ ', showAll) : el('p', { class: 'muted none' }, 'Keine Comics in dieser Ansicht.'));
   } else if (!isGrouped()) {
-    grid.replaceChildren(el('div', { class: 'grid' }, ...list.map(card)));
+    grid.replaceChildren(...[el('div', { class: 'grid' }, ...list.map(card)), hint].filter(Boolean));
   } else {
     const sections = [];
     const section = (name, items, key, opts) => {
@@ -218,8 +225,11 @@ function render() {
     };
     const reading = !state.query.trim() && state.filter === 'all' && state.group !== 'status' ? readingList() : [];
     if (reading.length) section('Weiterlesen', reading, READING_KEY, { markable: false });
-    for (const [name, items] of groupComics(list, state.group)) section(name, items, state.group + ':' + name);
-    grid.replaceChildren(...sections);
+    for (const [name, items] of groupComics(full, state.group)) {
+      const visible = hide ? items.filter(c => !isRead(c)) : items;
+      if (visible.length) section(name, visible, state.group + ':' + name, { all: items });   // Kopfzeile zählt weiter alle Bände
+    }
+    grid.replaceChildren(...[...sections, hint].filter(Boolean));
   }
   $('#empty').hidden = comics.length > 0;
   renderFilters();
@@ -238,8 +248,8 @@ function renderFilters() {
 }
 
 // Kopfzeile einer Gruppe: Ein-/Ausklappen und alle Comics als gelesen/ungelesen markieren (bzw. in der Auswahl wählen)
-function groupHeader(name, list, key, { markable = true } = {}) {
-  const readN = list.filter(isRead).length;
+function groupHeader(name, list, key, { markable = true, all = list } = {}) {
+  const readN = all.filter(isRead).length;
   const title = el('button', {
     class: 'group-title', type: 'button', 'aria-expanded': String(!collapsed.has(key)),
     onclick: () => {
@@ -248,7 +258,7 @@ function groupHeader(name, list, key, { markable = true } = {}) {
       render();
     },
   }, el('span', { class: 'chev', 'aria-hidden': 'true' }, '▾'), el('span', { class: 'name' }, name),
-  el('span', { class: 'count' }, readN ? `${readN} von ${list.length} gelesen` : String(list.length)));
+  el('span', { class: 'count' }, readN ? `${readN} von ${all.length} gelesen` : String(all.length)));
   const head = el('div', { class: 'group-head' }, title);
 
   if (markable && state.select) {
@@ -276,7 +286,7 @@ function groupHeader(name, list, key, { markable = true } = {}) {
 function card(c) {
   const linked = handles.has(c.key);
   const sel = state.select && selected.has(c.key);
-  const li = el('div', { class: 'card' + (linked ? '' : ' offline') + (sel ? ' selected' : ''), 'data-key': c.key });
+  const li = el('div', { class: 'card' + (linked ? '' : ' offline') + (sel ? ' selected' : '') + (isRead(c) ? ' read' : ''), 'data-key': c.key });
 
   const open = el('button', { class: 'card-open', type: 'button', 'aria-label': `${c.title} ${state.select ? 'auswählen' : 'öffnen'}` });
   // Lange drücken öffnet das Menü, kurzes Tippen öffnet das Comic
@@ -395,6 +405,12 @@ async function bulkRemove() {
   endSelect();
 }
 
+function setHideRead(on) {
+  state.hideRead = on;
+  localStorage.setItem('cr.hideRead', on ? '1' : '0');
+  render();
+}
+
 function openViewSheet() {
   const rebuild = () => { render(); openViewSheet(); };
   const groupList = el('div', { class: 'chapters' }, ...Object.entries(GROUPINGS).map(([v, g]) =>
@@ -413,6 +429,8 @@ function openViewSheet() {
     el('div', { class: 'row' }, el('div', { class: 'label' }, 'Gruppierung'), groupList),
     segRow('Kartengröße', state.size, [['s', 'Klein'], ['m', 'Mittel'], ['l', 'Groß']],
       v => { state.size = v; localStorage.setItem('cr.size', v); rebuild(); }),
+    segRow('Gelesene Comics', state.hideRead ? 'hide' : 'show', [['show', 'Abgedunkelt anzeigen'], ['hide', 'Ausblenden']],
+      v => { setHideRead(v === 'hide'); openViewSheet(); }),
     isGrouped() ? el('div', { class: 'row two' },
       el('button', { class: 'btn', type: 'button', onclick: () => { for (const k of groupKeys()) collapsed.add(k); saveCollapsed(); rebuild(); } }, 'Alle zuklappen'),
       el('button', { class: 'btn', type: 'button', onclick: () => { collapsed.clear(); saveCollapsed(); rebuild(); } }, 'Alle aufklappen')) : null,
