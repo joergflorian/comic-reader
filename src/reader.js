@@ -123,7 +123,11 @@ export class Reader {
 
     this.slider = el('input', { type: 'range', min: '1', max: '1', value: '1', 'aria-label': 'Seite' });
     this.posEl = el('button', { class: 'pos', type: 'button', 'aria-label': 'Zu Seite springen', onclick: () => this.startJump() });
-    this.scrub = el('div', { class: 'scrub', hidden: '' });
+    this.scrubImg = el('img', { class: 'scrub-img', alt: '', hidden: '' });
+    this.scrubText = el('span', { class: 'scrub-text' });
+    this.scrub = el('div', { class: 'scrub', hidden: '' }, this.scrubImg, this.scrubText);
+    this.scrubCache = new Map();    // Seite -> Vorschau-URL (nur während des Ziehens)
+    this.scrubSession = 0;
     this.nextTab = el('div', { class: 'next-tab', hidden: '' });   // nächster Band am Rand der letzten Seite
     this.barRow = el('div', { class: 'bar-row' }, this.slider, this.posEl);
 
@@ -615,12 +619,58 @@ export class Reader {
     list.children[this.page] && list.children[this.page].scrollIntoView({ block: 'center' });
   }
 
-  async thumb(i) {
+  /**
+   * Beim Ziehen am Schieber: Bleibt der Finger kurz auf einer Seite stehen, zeigt das Feld die Seite selbst (nicht nur die Nummer).
+   * Es wird immer nur eine Vorschau gleichzeitig geladen, veraltete werden verworfen.
+   */
+  scrubPreview(i) {
+    this.scrubWant = i;
+    clearTimeout(this.scrubTimer);
+    const have = this.scrubCache.get(i);
+    if (have) { this.scrubShow(have); return; }
+    this.scrubImg.classList.add('stale');                       // zeigt noch die vorige Seite, bis die neue da ist
+    this.scrubTimer = setTimeout(() => this.scrubLoad(), 200);
+  }
+
+  async scrubLoad() {
+    if (this.scrubBusy) return;                                  // läuft schon eine: danach wird die neueste geholt
+    this.scrubBusy = true;
+    const comic = this.comic, session = this.scrubSession;
+    const alive = () => session === this.scrubSession && comic === this.comic && !this.scrub.hidden;
+    try {
+      while (alive()) {
+        const i = this.scrubWant;
+        if (!this.scrubCache.has(i)) {
+          let url = null;
+          try { url = await this.thumb(i, 520); } catch { /* keine Vorschau, die Nummer bleibt */ }
+          if (!url) break;
+          if (!alive()) { URL.revokeObjectURL(url); break; }
+          this.scrubCache.set(i, url);
+          if (this.scrubCache.size > 12) { const [k, u] = this.scrubCache.entries().next().value; URL.revokeObjectURL(u); this.scrubCache.delete(k); }
+        }
+        if (i === this.scrubWant) { this.scrubShow(this.scrubCache.get(i)); break; }
+      }
+    } finally { this.scrubBusy = false; }
+  }
+
+  scrubShow(url) { this.scrubImg.src = url; this.scrubImg.hidden = false; this.scrubImg.classList.remove('stale'); }
+
+  scrubEnd() {
+    this.scrubSession++;
+    clearTimeout(this.scrubTimer);
+    this.scrub.hidden = true;
+    this.scrubImg.hidden = true;
+    this.scrubImg.removeAttribute('src');
+    for (const u of this.scrubCache.values()) URL.revokeObjectURL(u);
+    this.scrubCache.clear();
+  }
+
+  async thumb(i, w = 220) {
     const blob = await this.comic.getPage(i);
     let bmp;
-    try { bmp = await createImageBitmap(blob, { resizeWidth: 220, resizeQuality: 'medium' }); }
+    try { bmp = await createImageBitmap(blob, { resizeWidth: w, resizeQuality: 'medium' }); }
     catch { bmp = await createImageBitmap(blob); }
-    const w = 220, h = Math.max(1, Math.round(bmp.height * w / bmp.width));
+    const h = Math.max(1, Math.round(bmp.height * w / bmp.width));
     const canvas = document.createElement('canvas');
     canvas.width = w; canvas.height = h;
     canvas.getContext('2d').drawImage(bmp, 0, 0, w, h);
@@ -726,10 +776,11 @@ export class Reader {
     this.slider.addEventListener('input', () => {
       const text = `${this.slider.value} / ${this.comic ? this.comic.pageCount : ''}`;
       this.posEl.textContent = text;
-      this.scrub.textContent = text;
+      this.scrubText.textContent = text;
       this.scrub.hidden = false;
+      this.scrubPreview(Number(this.slider.value) - 1);
     });
-    this.slider.addEventListener('change', () => { this.scrub.hidden = true; this.show(Number(this.slider.value) - 1, { single: false }); });
+    this.slider.addEventListener('change', () => { this.scrubEnd(); this.show(Number(this.slider.value) - 1, { single: false }); });
 
     addEventListener('keydown', e => {
       if (!this.comic || this.root.hidden || !this.sheet.hidden || (e.target && e.target.type === 'number')) return;

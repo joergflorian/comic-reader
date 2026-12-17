@@ -357,8 +357,11 @@ button, select, input { font: inherit; color: inherit; }
 /* Reader: Seitensprung, Endkarte, Übersicht */
 .scrub {
   position: absolute; left: 50%; top: 42%; z-index: 7; transform: translate(-50%, -50%); padding: 14px 24px; border-radius: 14px;
-  font-size: 28px; font-variant-numeric: tabular-nums; background: rgba(16, 17, 20, .9); border: 1px solid var(--line); pointer-events: none;
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  font-size: 28px; font-variant-numeric: tabular-nums; background: rgba(16, 17, 20, .92); border: 1px solid var(--line); pointer-events: none;
 }
+.scrub-img { display: block; max-width: min(60vw, 420px); max-height: 52vh; border-radius: 6px; background: var(--surface-2); transition: opacity .12s; }
+.scrub-img.stale { opacity: .35; }
 /* Nächster Band am Rand der letzten Seite */
 .next-tab {
   position: absolute; right: 0; top: 50%; z-index: 4; transform: translateY(-50%); width: 108px; display: flex; flex-direction: column; gap: 6px;

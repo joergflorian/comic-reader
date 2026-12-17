@@ -1081,7 +1081,7 @@ function savePrefs(rec, prefs) {
 function nextComic(rec) {
   const list = comics.filter(c => sameSeries(c, rec)).sort(compareVolumes);
   const i = list.findIndex(c => c.key === rec.key);
-  return i >= 0 && list.length > 1 ? list[i + 1] || null : null;
+  return i >= 0 ? list.slice(i + 1).find(c => !isRead(c)) || null : null;   // bereits gelesene Bände überspringen
 }
 
 /** Vom Reader aus direkt zum nächsten Band wechseln (ohne Umweg über die Bibliothek). */

@@ -1,5 +1,10 @@
 # Änderungen
 
+## 1.0.34 RC (2026-12-17)
+
+- Seitenschieber im Reader: Bleibt der Finger beim Ziehen stehen, zeigt das Feld die Seite selbst als Vorschau statt nur der Nummer
+- Am Ende eines Bandes wird kein bereits gelesener Band mehr als nächster vorgeschlagen
+
 ## 1.0.33 RC (2026-12-17)
 
 - Dialoge der Bibliothek (Kartenmenü, Serie zuweisen, Gruppen aufräumen, Protokoll, Hilfe): auf dem Tablet als Fenster in der Mitte, größer und höher; Kopfzeile mit „Fertig“ bleibt beim Scrollen stehen
