@@ -1,0 +1,35 @@
+# Änderungen
+
+## 1.01 – 1.30 RC (bis 2026-12-17)
+
+- Comic Reader PWA: CBZ, CBR (RAR5), ZIP and PDF reader for iPad
+- Folder import, one-tap relinking and grouping by folder
+- Read RAR4 comics, add import progress and diagnostics
+- Check for app updates on every open and show the version
+- Mark whole folder groups as read or unread
+- Group by series, reading status, format or first letter
+- Put loose files from the picked root folder into the ungrouped bucket
+- Library UX: view sheet, filters, card menu, selection mode, scroll fixes
+- Reader comfort and automatic metadata from ComicInfo.xml
+- Store covers as data URLs and repair broken ones automatically
+- Reader: icon toolbar (Lucide), help overlay, auto margin trim, smart double tap
+- Reader: "Fill" fit mode that keeps the whole page visible and stretches the width up to 15%
+- Library: dim read comics and optionally hide them
+- Library header with icons: resume button, connection status, menu
+- Reader: widen the middle tap zone to 50 percent
+- Restore the library banner for partially linked libraries
+- Compact library: info bar instead of banner, one settings sheet
+- Menu redesign: popovers in the library, labeled tiles in the reader
+- List view and automatic backup of index and reading progress
+- Sticky library header, tighter groups, tiny card size
+- Group header: icon button instead of the ambiguous "Alle gelesen" text
+- Logger with in-app protocol view; tidy up project files
+- Recognise renamed files automatically and keep reading progress
+- Group series by normalised name (punctuation, case, accents, leading "The")
+- Smart series grouping, assign series by hand, "Gruppen aufraeumen"
+- Lift reader bottom bar and selection bar above the iPad home indicator
+- Reader: next volume as a cover tab on the edge of the last page
+- Reader: "Bibliothek" button under the next-volume card
+- Reader end: no dialog, always a card on the edge
+- Reader: drop the "Weiter" label on the next-volume card
+

@@ -8,13 +8,14 @@ import { openComic, UnsupportedComicError } from './archive.js';
 import { allComics, putComic, deleteComic, fileKey, requestPersistence } from './db.js';
 import { Reader } from './reader.js';
 import { matchRenames } from './rename.js';
+import { VERSION_TEXT } from './version.js';
 import { dlog, now, ms, getLog, logStats, clearLog, debugOn, sessionId } from './debug.js';
 import { seriesOf, seriesKey, analyzeSeries, volumeNumber } from './series.js';
 import { el } from './dom.js';
 import { icon } from './icons.js';
 import { BACKUP_NAME, BACKUP_RE, buildBackup, fingerprint, parseBackup, mergeBackup } from './backup.js';
 
-const BUILD = '30 (17.12.2026)';
+const BUILD = VERSION_TEXT;                       // Version steht in src/version.js (geschrieben von tools/release.mjs)
 const $ = sel => document.querySelector(sel);
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 

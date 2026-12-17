@@ -1,0 +1,75 @@
+#!/usr/bin/env node
+// Setzt die Version an einer Stelle (package.json) und zieht sie in alle Dateien nach.
+//
+//   node tools/release.mjs            nächste Nebenversion als Release Candidate: 1.30 RC -> 1.31 RC
+//   node tools/release.mjs --final    Release Candidate abschließen: 1.31 RC -> 1.32 (ohne RC)
+//   node tools/release.mjs --major    nächste Hauptversion: 1.31 RC -> 2.00 RC
+//   node tools/release.mjs --same     nichts hochzählen, nur Dateien abgleichen
+//
+// Schreibt package.json, src/version.js (Anzeige in der App), den Cache-Namen in sw.js und ergänzt CHANGELOG.md mit den Commit-Titeln
+// seit dem letzten Tag "v*". Anschließend: committen und mit "git tag v<version>" markieren (die Ausgabe nennt den Befehl).
+// Zählweise: 1.<nn> mit zweistelliger Nebenversion, Zusatz " RC" bis zur Freigabe. Eine neue Version ändert den Cache-Namen des
+// Service Workers, dadurch holen sich geöffnete Apps das Update.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import cp from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const file = p => path.join(root, p);
+const args = new Set(process.argv.slice(2));
+const git = a => { try { return cp.execFileSync('git', a, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } };
+
+const pkg = JSON.parse(fs.readFileSync(file('package.json'), 'utf8'));
+const m = /^(\d+)\.(\d+)\.(\d+)(?:-(rc))?$/.exec(pkg.version);
+if (!m) { console.error(`package.json: Version "${pkg.version}" nicht lesbar (erwartet z. B. 1.30.0-rc)`); process.exit(1); }
+let major = +m[1], minor = +m[2], rc = !!m[4];
+if (args.has('--major')) { major++; minor = 0; rc = true; }
+else if (args.has('--final')) { minor++; rc = false; }
+else if (!args.has('--same')) { minor++; rc = true; }
+
+const nn = String(minor).padStart(2, '0');
+const label = `${major}.${nn}${rc ? ' RC' : ''}`;
+const semver = `${major}.${minor}.0${rc ? '-rc' : ''}`;
+const today = new Date();
+const iso = today.toISOString().slice(0, 10);
+const de = `${String(today.getDate()).padStart(2, '0')}.${String(today.getMonth() + 1).padStart(2, '0')}.${today.getFullYear()}`;
+
+pkg.version = semver;
+fs.writeFileSync(file('package.json'), JSON.stringify(pkg, null, 2) + '\n');
+if (fs.existsSync(file('package-lock.json'))) {
+  const lock = JSON.parse(fs.readFileSync(file('package-lock.json'), 'utf8'));
+  lock.version = semver;
+  if (lock.packages && lock.packages['']) lock.packages[''].version = semver;
+  fs.writeFileSync(file('package-lock.json'), JSON.stringify(lock, null, 2) + '\n');
+}
+
+fs.writeFileSync(file('src/version.js'), `// Wird von tools/release.mjs geschrieben, nicht von Hand ändern.
+export const VERSION = '${major}.${nn}';
+export const STAGE = '${rc ? 'RC' : ''}';
+export const VERSION_LABEL = '${label}';
+export const RELEASED = '${iso}';
+export const VERSION_TEXT = '${label} (${de})';
+`);
+
+let sw = fs.readFileSync(file('sw.js'), 'utf8');
+sw = sw.replace(/const CACHE = '[^']*';/, `const CACHE = 'comicreader-${major}.${nn}${rc ? '-rc' : ''}';`);
+if (!sw.includes("'src/version.js'")) sw = sw.replace("'src/rename.js',", "'src/rename.js', 'src/version.js',");
+fs.writeFileSync(file('sw.js'), sw);
+
+if (!args.has('--same') || !fs.existsSync(file('CHANGELOG.md'))) {
+  const lastTag = git(['describe', '--tags', '--abbrev=0', '--match', 'v*']);
+  const subjects = git(['log', ...(lastTag ? [`${lastTag}..HEAD`] : []), '--reverse', '--pretty=%s']).split('\n').filter(Boolean);
+  if (subjects.length) {
+    const entry = `## ${label} (${iso})\n\n${subjects.map(s => `- ${s}`).join('\n')}\n\n`;
+    const old = fs.existsSync(file('CHANGELOG.md')) ? fs.readFileSync(file('CHANGELOG.md'), 'utf8').replace(/^# [^\n]*\n+/, '') : '';
+    fs.writeFileSync(file('CHANGELOG.md'), `# Änderungen\n\n${entry}${old}`);
+  }
+}
+
+for (const f of fs.readdirSync(file('src')).filter(f => f.endsWith('.js')).map(f => `src/${f}`).concat('sw.js')) {
+  try { cp.execFileSync(process.execPath, ['--check', file(f)], { stdio: 'pipe' }); } catch (e) { console.error(`Syntaxfehler in ${f}:\n${e.stderr}`); process.exit(1); }
+}
+console.log(`Version ${label} (${semver})`);
+console.log(`Nächste Schritte: git add -A && git commit -m "Release ${label}" && git tag v${major}.${nn}${rc ? '-rc' : ''} && git push --follow-tags`);
