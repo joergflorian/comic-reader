@@ -63,12 +63,12 @@ Das Menü ist eine schmale, beschriftete Leiste unter dem Knopf. Das Symbol jede
 | Gruppieren | Keine, Ordner, Serie, Status, Format, Anfangsbuchstabe |
 | Gelesene Comics | Zeigen, Abdunkeln, Ausblenden |
 | Erscheinungsbild | System (folgt dem iPad), Hell, Dunkel |
-| Alle Gruppen | ein- oder ausklappen |
 
 Im hellen Erscheinungsbild sind die Fläche und die Dialoge hell, die Kopfleiste mit den Infozeilen bleibt dunkel. Der **Reader ist immer dunkel**, damit das Lesen nicht blendet.
 
 ### Gruppen
 
+- Das **Doppelpfeil-Symbol** in der Kopfzeile (links neben „Darstellung“, nur bei Gruppierung) klappt alle Gruppen ein oder aus.
 - Die Kopfzeile einer Gruppe antippen klappt sie auf oder zu. Die Kopfzeile bleibt beim Scrollen oben sichtbar.
 - Der **Doppelhaken** rechts markiert die ganze Gruppe als gelesen, bzw. wieder als ungelesen.
 - Der **Stift** (bei „Gruppieren nach Serie“) öffnet die Serien-Zuweisung, siehe [Serien und Gruppen](#4-serien-und-gruppen).

@@ -1,5 +1,10 @@
 # Änderungen
 
+## 1.0.38 RC (2026-12-17)
+
+- „Alle Gruppen ein- oder ausklappen“ ist jetzt ein eigenes Doppelpfeil-Symbol in der Kopfzeile (links neben „Darstellung“, nur bei Gruppierung). Ist mindestens eine Gruppe offen, klappt der nächste Tipp alle zu, sonst alle auf. Der Eintrag im Darstellungs-Menü entfällt
+- Doku und Hilfe angepasst
+
 ## 1.0.37 RC (2026-12-17)
 
 - Darstellungs-Menü verständlicher: Die Leiste ist jetzt beschriftet (Ansicht, Größe, Sortieren, Gruppieren, Gelesene, Aussehen). Das Untermenü links ist eine Textliste mit Symbol und ausgeschriebenem Namen, die gewählte Zeile ist hervorgehoben; es bleibt immer vollständig im Bild

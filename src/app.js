@@ -565,6 +565,11 @@ function initHeader() {
   $('#viewBtn').addEventListener('click', e => (lpopAnchor === e.currentTarget ? closeLpop() : openViewPop(e.currentTarget)));
   $('#settingsBtn').addEventListener('click', e => (lpopAnchor === e.currentTarget ? closeLpop() : openGearPop(e.currentTarget)));
   $('#selectBtn').addEventListener('click', () => { if (state.select) endSelect(); else startSelect(); });
+  $('#foldBtn').addEventListener('click', () => {
+    const keys = groupKeys();
+    if (keys.some(k => !collapsed.has(k))) for (const k of keys) collapsed.add(k); else collapsed.clear();
+    saveCollapsed(); render();
+  });
   $('#emptyPick').addEventListener('click', () => pick(FOLDER_PICK ? 'folder' : 'files', 'Leer: verbinden'));
   // Schmal: die Suche ist ein Symbol, das sich zum Feld aufklappt
   const box = $('#searchBox'), input = $('#search');
@@ -575,6 +580,14 @@ function initHeader() {
 function renderHeader() {
   $('#selectBtn').setAttribute('aria-pressed', String(state.select));
   $('#selectBtn').querySelector('.lbl').textContent = state.select ? 'Fertig' : 'Auswählen';
+  // Alle Gruppen ein- oder ausklappen: eigenes Symbol in der Kopfzeile, nur bei Gruppierung
+  const fold = $('#foldBtn'), keys = groupKeys();
+  fold.hidden = !keys.length;
+  if (keys.length) {
+    const anyOpen = keys.some(k => !collapsed.has(k)), label = anyOpen ? 'Alle Gruppen einklappen' : 'Alle Gruppen ausklappen';
+    fold.replaceChildren(icon(anyOpen ? 'chevrons-down-up' : 'chevrons-up-down'));
+    fold.title = label; fold.setAttribute('aria-label', label);
+  }
 }
 
 function renderShelf() {
@@ -694,12 +707,6 @@ function fillStrip() {
     }
     kids.push(wrap);
   }
-  if (isGrouped()) {
-    const anyOpen = groupKeys().some(k => !collapsed.has(k));
-    kids.push(el('div', { class: 'vsep' }),
-      vbtn(anyOpen ? 'chevrons-down-up' : 'chevrons-up-down', anyOpen ? 'Alle Gruppen einklappen' : 'Alle Gruppen ausklappen',
-        0, () => { if (anyOpen) for (const k of groupKeys()) collapsed.add(k); else collapsed.clear(); saveCollapsed(); render(); fillStrip(); }, '', anyOpen ? 'Einklappen' : 'Ausklappen'));
-  }
   strip.replaceChildren(...kids);
   if (flyFor) placeFly(...flyFor);
 }
@@ -809,7 +816,7 @@ function openHelp() {
       part('Bibliothek',
         ['Weiterlesen:', 'oben das zuletzt gelesene Comic groß, daneben weitere angefangene (eines pro Serie). „Alle ›“ zeigt alle angefangenen.'],
         ['Filter und Suche:', 'Alle, Ungelesen, Angefangen, Gelesen. „Neu“ erscheint, wenn beim Ordner-Verbinden neue Comics dazugekommen sind (bis du sie öffnest oder unter Mehr die Markierung entfernst). Die Lupe sucht in Titel, Dateiname, Serie und Ordner.'],
-        ['Darstellung (Regler-Symbol):', 'Schmale Leiste: das Symbol zeigt die aktuelle Wahl, Antippen klappt links eine Liste mit den Möglichkeiten auf. Raster oder Liste, Größe von Winzig bis Groß (auch in der Liste), Sortierung, Gruppieren nach Ordner, Serie, Status, Format oder A–Z, gelesene Comics zeigen, abdunkeln oder ausblenden, Erscheinungsbild (System, Hell oder Dunkel; der Reader bleibt immer dunkel), alle Gruppen ein- oder ausklappen.'],
+        ['Darstellung (Regler-Symbol):', 'Schmale Leiste: das Symbol zeigt die aktuelle Wahl, Antippen klappt links eine Liste mit den Möglichkeiten auf. Raster oder Liste, Größe von Winzig bis Groß (auch in der Liste), Sortierung, Gruppieren nach Ordner, Serie, Status, Format oder A–Z, gelesene Comics zeigen, abdunkeln oder ausblenden, Erscheinungsbild (System, Hell oder Dunkel; der Reader bleibt immer dunkel). Das Doppelpfeil-Symbol daneben klappt alle Gruppen ein oder aus.'],
         ['Gruppen:', 'Kopfzeile antippen klappt sie auf oder zu. Der Doppelhaken markiert die ganze Gruppe als gelesen oder ungelesen.'],
         ['Auswählen (Häkchen-Symbol):', 'mehrere Comics antippen, dann Gelesen, Ungelesen, Serie oder Entfernen.'],
         ['Einzelnes Comic:', '„⋯“ auf der Karte oder lang drücken: gelesen/ungelesen, Lesefortschritt zurücksetzen, Serie ändern, aus der Bibliothek entfernen (die Datei bleibt unverändert).']),
