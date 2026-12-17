@@ -11,8 +11,9 @@ import { dlog, now, ms } from './debug.js';
 import { seriesOf } from './series.js';
 import { el } from './dom.js';
 import { icon } from './icons.js';
+import { BACKUP_NAME, BACKUP_RE, buildBackup, fingerprint, parseBackup, mergeBackup } from './backup.js';
 
-const BUILD = '18 (17.12.2026)';
+const BUILD = '19 (17.12.2026)';
 const $ = sel => document.querySelector(sel);
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -37,6 +38,7 @@ const state = {
   filter: localStorage.getItem('cr.filter') || 'all',
   size: localStorage.getItem('cr.size') || 'm',
   readMode: localStorage.getItem('cr.readMode') || (localStorage.getItem('cr.hideRead') === '1' ? 'hide' : 'dim'),   // gelesene: show | dim | hide
+  view: localStorage.getItem('cr.view') || 'grid',          // grid | list
   query: '',
   select: false,
 };
@@ -216,12 +218,12 @@ function render() {
   if (!list.length && comics.length) {
     grid.replaceChildren(hiddenN ? el('p', { class: 'muted none' }, 'Alles gelesen ✓ ', showAll) : el('p', { class: 'muted none' }, 'Keine Comics in dieser Ansicht.'));
   } else if (!isGrouped()) {
-    grid.replaceChildren(...[el('div', { class: 'grid' }, ...list.map(card)), hint].filter(Boolean));
+    grid.replaceChildren(...[container(list), hint].filter(Boolean));
   } else {
     const sections = [];
     const section = (name, items, key, opts) => {
       const open = !collapsed.has(key);
-      sections.push(el('section', { class: 'group' }, groupHeader(name, items, key, opts), open ? el('div', { class: 'grid' }, ...items.map(card)) : null));
+      sections.push(el('section', { class: 'group' }, groupHeader(name, items, key, opts), open ? container(items) : null));
     };
     for (const [name, items] of groupComics(full, state.group)) {
       const visible = hide ? items.filter(c => !isRead(c)) : items;
@@ -283,6 +285,8 @@ function groupHeader(name, list, key, { markable = true, all = list } = {}) {
   return head;
 }
 
+const container = items => el('div', { class: state.view === 'list' ? 'list' : 'grid' }, ...items.map(card));
+
 function card(c) {
   const linked = handles.has(c.key);
   const sel = state.select && selected.has(c.key);
@@ -326,7 +330,8 @@ function card(c) {
   }
 
   const meta = c.lastRead ? `Seite ${c.page + 1} von ${c.pages} · ${formatLabel(c.format)}` : `${c.pages} Seiten · ${formatLabel(c.format)}`;
-  open.append(cover, el('div', { class: 'card-title' }, c.title), el('div', { class: 'card-meta' }, meta));
+  const extra = [seriesName(c) !== c.title ? seriesName(c) : '', c.folder, c.size < 1048576 ? '<1 MB' : `${(c.size / 1048576).toFixed(0)} MB`].filter(Boolean).join(' · ');
+  open.append(cover, el('div', { class: 'card-text' }, el('div', { class: 'card-title' }, c.title), el('div', { class: 'card-meta' }, meta), el('div', { class: 'card-extra' }, extra)));
   li.append(open);
   if (!state.select) {
     li.append(el('button', { class: 'card-menu', type: 'button', 'aria-label': `${c.title}: Menü`, onclick: () => openCardMenu(c) }, '⋯'));
@@ -348,17 +353,104 @@ function openCardMenu(c) {
 function renderInfobar() {
   const bar = $('#infobar');
   const unlinked = comics.filter(c => !handles.has(c.key)).length;
-  if (!comics.length || !unlinked) { bar.hidden = true; return; }
-  const total = comics.length, linked = total - unlinked;
-  const folder = localStorage.getItem('cr.folder');
-  const text = !FOLDER_PICK ? `${unlinked} Comics sind nicht verbunden.`
-    : !linked ? `Ordner nicht verbunden${folder ? `: „${folder}“` : ''}.`
-    : `Ordner nicht verbunden. ${linked} von ${total} Comics sind gerade lesbar.`;
-  bar.hidden = false;
-  bar.replaceChildren(icon('folder-check'), el('span', { class: 'txt' }, text),
-    el('button', { class: 'btn small', type: 'button', onclick: () => pick(FOLDER_PICK ? 'folder' : 'files', 'Infoleiste: verbinden') },   // synchron aus dem Tippen
-      FOLDER_PICK ? 'Ordner verbinden' : 'Dateien verbinden'));
+  if (comics.length && unlinked) {
+    const total = comics.length, linked = total - unlinked;
+    const folder = localStorage.getItem('cr.folder');
+    const text = !FOLDER_PICK ? `${unlinked} Comics sind nicht verbunden.`
+      : !linked ? `Ordner nicht verbunden${folder ? `: „${folder}“` : ''}.`
+      : `Ordner nicht verbunden. ${linked} von ${total} Comics sind gerade lesbar.`;
+    bar.hidden = false;
+    bar.replaceChildren(icon('folder-check'), el('span', { class: 'txt' }, text),
+      el('button', { class: 'btn small', type: 'button', onclick: () => pick(FOLDER_PICK ? 'folder' : 'files', 'Infoleiste: verbinden') },   // synchron aus dem Tippen
+        FOLDER_PICK ? 'Ordner verbinden' : 'Dateien verbinden'));
+    return;
+  }
+  if (backupDue()) {
+    bar.hidden = false;
+    bar.replaceChildren(icon('download'), el('span', { class: 'txt' }, 'Sicherung nicht aktuell. Lesestand und Index in Dateien sichern.'),
+      el('button', { class: 'btn small', type: 'button', onclick: exportBackup }, 'Sichern'),
+      el('button', { class: 'tool slim', type: 'button', 'aria-label': 'Erinnerung 3 Tage ausblenden', onclick: () => { localStorage.setItem('cr.backupSnooze', String(Date.now() + 3 * 864e5)); render(); } }, icon('x')));
+    return;
+  }
+  bar.hidden = true;
 }
+
+// ---------------------------------------------------------------- Sicherung (Index, Lesefortschritt, Einstellungen)
+// Safari darf nicht selbst in iCloud schreiben: Speichern braucht einen Tipp (Teilen-Blatt → "In Dateien sichern").
+// Einlesen läuft automatisch, sobald eine Sicherung im verbundenen Comic-Ordner liegt.
+const VIEW_KEYS = ['cr.sort', 'cr.group', 'cr.size', 'cr.readMode', 'cr.view'];
+function gatherPrefs() {
+  let settings = null;
+  try { settings = JSON.parse(localStorage.getItem('cr.settings') || 'null'); } catch { /* ignorieren */ }
+  return {
+    seriesPrefs: readPrefs(), settings, folder: localStorage.getItem('cr.folder'),
+    view: Object.fromEntries(VIEW_KEYS.map(k => [k, localStorage.getItem(k)]).filter(([, v]) => v != null)),
+  };
+}
+function applyPrefs(p) {                                  // nur Lücken füllen, nie Vorhandenes überschreiben
+  if (!p) return;
+  const mine = readPrefs();
+  let added = false;
+  for (const [k, v] of Object.entries(p.seriesPrefs || {})) if (!(k in mine)) { mine[k] = v; added = true; }
+  if (added) localStorage.setItem(PREFS_KEY, JSON.stringify(mine));
+  if (p.settings && !localStorage.getItem('cr.settings')) localStorage.setItem('cr.settings', JSON.stringify(p.settings));
+  if (p.folder && !localStorage.getItem('cr.folder')) localStorage.setItem('cr.folder', p.folder);
+  const keys = { 'cr.sort': 'sort', 'cr.group': 'group', 'cr.size': 'size', 'cr.readMode': 'readMode', 'cr.view': 'view' };
+  for (const [k, v] of Object.entries(p.view || {})) {
+    if (k in keys && localStorage.getItem(k) == null) { localStorage.setItem(k, v); state[keys[k]] = v; }
+  }
+}
+function currentBackup() { return buildBackup(comics, gatherPrefs()); }
+
+/** Fällig, wenn es Lesestand gibt, sich seit der letzten Sicherung etwas geändert hat und die letzte älter als 24 Stunden ist. */
+function backupDue(ignoreSnooze = false) {
+  if (!comics.some(c => c.lastRead > 0)) return false;
+  if (!ignoreSnooze && Date.now() < Number(localStorage.getItem('cr.backupSnooze') || 0)) return false;
+  if (!ignoreSnooze && Date.now() - Number(localStorage.getItem('cr.lastExport') || 0) < 864e5) return false;
+  return fingerprint(currentBackup()) !== localStorage.getItem('cr.backupHash');
+}
+
+async function exportBackup() {                           // synchron aus einem Tippen starten (Teilen-Blatt braucht eine Geste)
+  const data = currentBackup();
+  const file = new File([JSON.stringify(data)], BACKUP_NAME, { type: 'application/json' });
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file], title: 'Comic-Reader Sicherung' });
+    else {
+      const a = el('a', { href: URL.createObjectURL(file), download: BACKUP_NAME });
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    }
+  } catch (e) {
+    if (e && e.name === 'AbortError') return;             // abgebrochen: nichts merken
+    toast('Sichern ging nicht: ' + ((e && e.message) || e), { error: true });
+    return;
+  }
+  localStorage.setItem('cr.backupHash', fingerprint(data));
+  localStorage.setItem('cr.backupSeen', String(data.exported));
+  localStorage.setItem('cr.lastExport', String(Date.now()));
+  dlog(`Sicherung gespeichert: ${data.comics.length} Comics`);
+  toast('Sicherung gespeichert. Lege sie in den Comic-Ordner: Dann wird sie beim Verbinden automatisch eingelesen.');
+  render();
+}
+
+/** Liest die jüngste Sicherung aus den Dateien ein. Ohne force nur, wenn sie neuer ist als die zuletzt gesicherte oder eingelesene. */
+async function importBackupFiles(files, { force = false } = {}) {
+  let best = null, lastError = null;
+  for (const f of files) {
+    try { const d = parseBackup(await f.text()); if (!best || d.exported > best.exported) best = d; }
+    catch (e) { lastError = e; }
+  }
+  if (!best) { if (force && lastError) throw lastError; return null; }
+  if (!force && best.exported <= Number(localStorage.getItem('cr.backupSeen') || 0)) { dlog('Sicherung im Ordner ist nicht neuer, übersprungen'); return null; }
+  const res = mergeBackup(comics, best);
+  comics = res.comics;
+  await Promise.all(res.changed.map(r => putComic(r).catch(() => {})));
+  applyPrefs(best.prefs);
+  localStorage.setItem('cr.backupSeen', String(best.exported));
+  dlog(`Sicherung eingelesen: ${res.added} neu, ${res.updated} Lesestände`);
+  return res;
+}
+const restoredText = r => `Sicherung eingelesen: ${comicsN(r.added)} neu, ${r.updated} Lesestände aktualisiert.`;
 
 function pick(kind, why) {                                  // muss synchron aus einem Tippen aufgerufen werden
   pendingKey = null;
@@ -442,8 +534,10 @@ function openViewPop(anchor = $('#viewBtn')) {
   const groupOptions = [['none', 'Keine'], ['folder', 'Ordner'], ['series', 'Serie'], ['status', 'Status'], ['format', 'Format'], ['letter', 'A–Z']];
   const anyOpen = isGrouped() && groupKeys().some(k => !collapsed.has(k));
   openLpop(anchor, 'view', [
-    segRow('Kartengröße', state.size, [['s', 'Klein'], ['m', 'Mittel'], ['l', 'Groß']],
-      v => { state.size = v; localStorage.setItem('cr.size', v); redo(); }),
+    segRow('Ansicht', state.view, [['grid', 'Raster'], ['list', 'Liste']],
+      v => { state.view = v; localStorage.setItem('cr.view', v); redo(); }),
+    state.view === 'grid' ? segRow('Kartengröße', state.size, [['s', 'Klein'], ['m', 'Mittel'], ['l', 'Groß']],
+      v => { state.size = v; localStorage.setItem('cr.size', v); redo(); }) : null,
     segRow('Sortieren nach', state.sort, [['recent', 'Zuletzt gelesen'], ['name', 'Name'], ['added', 'Hinzugefügt']],
       v => { state.sort = v; localStorage.setItem('cr.sort', v); redo(); }),
     chipRow('Gruppieren nach', state.group, groupOptions, v => { state.group = v; localStorage.setItem('cr.group', v); redo(); }),
@@ -463,6 +557,9 @@ function openGearPop(anchor = $('#settingsBtn')) {
       comics.length ? `${linked} von ${comics.length}` : ''),
     FOLDER_PICK ? mitem('files', 'Einzelne Dateien wählen', () => { closeLpop(); pick('files', 'Mehr: Dateien'); }) : null,
     problems.length ? mitem('triangle-alert', 'Nicht lesbare Dateien', () => { closeLpop(); openProblems(); }, String(problems.length)) : null,
+    el('div', { class: 'msep' }),
+    mitem('download', 'Sicherung speichern', () => { closeLpop(); exportBackup(); }, comics.length ? (backupDue(true) ? 'nicht aktuell' : 'aktuell') : ''),
+    mitem('upload', 'Sicherung einspielen', () => { closeLpop(); $('#backupPicker').click(); }),
     el('div', { class: 'msep' }),
     mitem('circle-question-mark', 'Hilfe', () => { closeLpop(); openHelp(); }),
     el('p', { class: 'muted small ver' }, 'Version ' + BUILD),
@@ -631,9 +728,14 @@ function releaseWakeLock() { if (wakeLock) { wakeLock.release().catch(() => {});
 async function handleFiles(files) {
   const picked = [...files];
   const list = picked.filter(f => COMIC_RE.test(f.name) && !f.name.startsWith('._') && f.size > 0);
+  let restored = null;
+  const backups = picked.filter(f => BACKUP_RE.test(f.name) && !f.name.startsWith('._'));
+  if (backups.length) restored = await importBackupFiles(backups).catch(e => { dlog('Sicherung lesen: ' + ((e && e.message) || e)); return null; });
   dlog(`Auswahl: ${picked.length} Dateien, ${list.length} Comics, ${pickStart ? ms(pickStart) : '?'} nach dem Tippen`);
   if (!list.length) {
-    if (picked.length) toast('Keine Comics gefunden (CBZ, CBR, ZIP oder PDF).', { error: true });
+    if (restored) { render(); toast(restoredText(restored)); }
+    else if (backups.length) toast('Die Sicherung im Ordner ist schon eingelesen.');
+    else if (picked.length) toast('Keine Comics gefunden (CBZ, CBR, ZIP oder PDF).', { error: true });
     return;
   }
   requestPersistence();
@@ -686,7 +788,7 @@ async function handleFiles(files) {
   render();
   if (fresh.length) dlog(`Import fertig: ${fresh.length} neu, ${errors.length} Fehler`);
   if (errors.length) toast(`${comicsN(errors.length)} nicht lesbar (Details unter „Ansicht“). ${errors[0]}`, { error: true });
-  else if (list.length > 1) toast(`${list.length} Comics verbunden${fresh.length ? `, ${fresh.length} neu indexiert` : ''}.`);
+  else if (list.length > 1) toast(`${list.length} Comics verbunden${fresh.length ? `, ${fresh.length} neu indexiert` : ''}.${restored ? ' ' + restoredText(restored) : ''}`);
   const wanted = pendingKey && comics.find(c => c.key === pendingKey);
   if (wanted && handles.has(wanted.key)) { pendingKey = null; return startReading(wanted); }
   if (wanted && list.length === 1) { toast('Das war nicht die passende Datei. Bitte die Datei mit dem gleichen Namen wählen.', { error: true }); return; }
@@ -841,6 +943,13 @@ for (const id of ['#picker', '#folderPicker']) {
     handleFiles(files).catch(err => toast(String((err && err.message) || err), { error: true })).finally(() => { e.target.value = ''; });
   });
 }
+$('#backupPicker').addEventListener('change', async e => {
+  const files = [...e.target.files];
+  e.target.value = '';
+  if (!files.length) return;
+  try { const r = await importBackupFiles(files, { force: true }); render(); toast(restoredText(r)); }
+  catch (err) { toast(String((err && err.message) || err), { error: true }); }
+});
 $('#search').addEventListener('input', e => { state.query = e.target.value; render(); });
 
 comics = await allComics();

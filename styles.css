@@ -403,3 +403,24 @@ button, select, input { font: inherit; color: inherit; }
 .sheet-body.pop .chapter:active { background: var(--surface); }
 .sheet-body.pop .chapter .ck { color: var(--accent); font-weight: 700; }
 .sheet-body.pop .chapter .ct { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Kartentext (Raster) und Listenansicht */
+.card-text { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.card-extra { display: none; }
+.tool.slim { width: 36px; height: 36px; border: 0; background: none; }
+.infobar .tool.slim .icon { color: var(--muted); }
+.list { display: grid; grid-template-columns: 1fr; column-gap: 28px; padding: 4px 0; }
+@media (min-width: 900px) { .list { grid-template-columns: 1fr 1fr; } }
+.list .card { flex-direction: row; align-items: center; gap: 0; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.list .card-open { flex-direction: row; align-items: center; gap: 14px; flex: 1; min-width: 0; min-height: 64px; }
+.list .cover { width: 46px; flex: none; border-radius: 5px; }
+.list .card-text { gap: 2px; flex: 1; }
+.list .card-title { -webkit-line-clamp: 1; line-clamp: 1; font-size: 15px; }
+.list .card-meta { font-size: 13px; }
+.list .card-extra { display: block; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list .done { width: 16px; height: 16px; border-radius: 8px; font-size: 10px; top: 3px; left: 3px; }
+.list .check { width: 22px; height: 22px; border-radius: 11px; top: 3px; left: 3px; font-size: 12px; }
+.list .progress { height: 3px; }
+.list .card-menu { position: relative; flex: none; }
+.list .card-menu::before { top: 8px; right: 8px; }
+.list .card.read .card-text { opacity: .8; }

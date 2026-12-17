@@ -1,9 +1,9 @@
 // Service Worker: legt die App (nicht die Comics!) für den Offline-Start ab.
 // Strategie: App-Code zuerst aus dem Netz (max. 3 s, sonst Cache), damit Updates sofort ankommen; Bibliotheken und Icons aus dem Cache.
-const CACHE = 'comicreader-v18';
+const CACHE = 'comicreader-v19';
 const ASSETS = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
-  'src/app.js', 'src/reader.js', 'src/archive.js', 'src/rar5.js', 'src/db.js', 'src/debug.js', 'src/series.js', 'src/dom.js', 'src/icons.js',
+  'src/app.js', 'src/reader.js', 'src/archive.js', 'src/rar5.js', 'src/db.js', 'src/debug.js', 'src/series.js', 'src/dom.js', 'src/icons.js', 'src/backup.js',
   'vendor/zip.min.js', 'vendor/libarchive.js', 'vendor/worker-bundle.js', 'vendor/libarchive.wasm',
   'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
