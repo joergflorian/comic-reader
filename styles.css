@@ -160,3 +160,9 @@ button, select, input { font: inherit; color: inherit; }
 .group-title .chev { display: inline-block; transition: transform .15s; width: 1em; }
 .group-title[aria-expanded="false"] .chev { transform: rotate(-90deg); }
 @media (prefers-reduced-motion: reduce) { .group-title .chev { transition: none; } }
+
+/* Fortschritt beim Import */
+.progress-bar { position: sticky; top: 0; z-index: 5; margin: 0 0 12px; padding: 12px 14px; border-radius: 10px;
+  background: #1c1e24; border: 1px solid #34363f; }
+.progress-bar .progress-text { font-size: 15px; margin-bottom: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.progress-bar progress { width: 100%; height: 8px; accent-color: var(--accent, #f2b53d); }

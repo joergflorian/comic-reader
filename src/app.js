@@ -205,7 +205,7 @@ function renderBanner() {
   b.className = 'btn primary';
   b.type = 'button';
   b.textContent = FOLDER_PICK ? 'Alle verbinden' : 'Dateien verbinden';
-  b.addEventListener('click', () => { pendingKey = null; pickStart = now(); (FOLDER_PICK ? $('#folderPicker') : $('#picker')).click(); });
+  b.addEventListener('click', () => { pendingKey = null; pickStart = now(); dlog('Klick: Alle verbinden'); (FOLDER_PICK ? $('#folderPicker') : $('#picker')).click(); });
   banner.append(p, b);
 }
 
@@ -245,6 +245,14 @@ function folderNames(list) {
   }));
 }
 
+function showProgress(text, fraction = 0) {
+  const box = $('#progress');
+  box.hidden = text == null;
+  if (text == null) return;
+  box.querySelector('.progress-text').textContent = text;
+  box.querySelector('progress').value = fraction;
+}
+
 async function handleFiles(files) {
   const picked = [...files];
   const list = picked.filter(f => COMIC_RE.test(f.name) && !f.name.startsWith('._') && f.size > 0);
@@ -272,7 +280,7 @@ async function handleFiles(files) {
   render();
   for (const [i, file] of fresh.entries()) {
     const key = fileKey(file);
-    toast(`Indexiere ${i + 1} von ${fresh.length}: ${file.name}`, { sticky: true });
+    showProgress(`Indexiere ${i + 1} von ${fresh.length}: ${file.name}`, i / fresh.length);
     try {
       const rec = await importFile(file);
       const folder = folders.get(file);
@@ -281,10 +289,12 @@ async function handleFiles(files) {
       if (!(i % 5)) render();                          // Bibliothek wächst sichtbar mit
     } catch (e) {
       handles.delete(key);
+      dlog(`Import-Fehler: ${file.name} (${(file.size / 1048576).toFixed(0)} MB): ${(e && e.name) || ''} ${(e && e.message) || e}`);
       errors.push(`${file.name}: ${e instanceof UnsupportedComicError ? e.message : (e && e.message) || e}`);
     }
   }
   hideToast();
+  showProgress(null);
   render();
   if (fresh.length) dlog(`Import fertig: ${fresh.length} neu, ${errors.length} Fehler`);
   if (errors.length) toast(errors.slice(0, 4).join('\n') + (errors.length > 4 ? `\n… und ${errors.length - 4} weitere` : ''), { error: true });
@@ -368,15 +378,19 @@ function afterClose() {
 const reader = new Reader($('#reader'), { onPage, onClose: afterClose });
 addEventListener('popstate', () => { if (!$('#reader').hidden) reader.close(); });
 addEventListener('pagehide', flushProgress);
-document.addEventListener('visibilitychange', () => { if (document.hidden) flushProgress(); });
+document.addEventListener('visibilitychange', () => { dlog('Sichtbarkeit: ' + document.visibilityState); if (document.hidden) flushProgress(); });
+addEventListener('error', e => dlog('Fehler: ' + e.message));
+addEventListener('unhandledrejection', e => dlog('Promise-Fehler: ' + ((e.reason && e.reason.message) || e.reason)));
 
 // ---------------------------------------------------------------- Start
-$('#add').addEventListener('click', () => { pendingKey = null; pickStart = now(); $('#picker').click(); });
+$('#add').addEventListener('click', () => { pendingKey = null; pickStart = now(); dlog('Klick: Dateien hinzufügen'); $('#picker').click(); });
 $('#addFolder').hidden = !FOLDER_PICK;
-$('#addFolder').addEventListener('click', () => { pendingKey = null; pickStart = now(); $('#folderPicker').click(); });
+$('#addFolder').addEventListener('click', () => { pendingKey = null; pickStart = now(); dlog('Klick: Ordner wählen'); $('#folderPicker').click(); });
 for (const id of ['#picker', '#folderPicker']) {
   $(id).addEventListener('change', e => {
     const files = e.target.files;
+    dlog(`change (${id}): ${files.length} Dateien nach ${pickStart ? ms(pickStart) : '?'}`);
+    if (files.length) toast(`${files.length} Dateien erhalten, lese Liste …`, { sticky: true });
     handleFiles(files).catch(err => toast(String((err && err.message) || err), { error: true })).finally(() => { e.target.value = ''; });
   });
 }

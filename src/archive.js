@@ -54,8 +54,8 @@ export async function openComic(file, opts = {}) {
   const head = new Uint8Array(await file.slice(0, 8).arrayBuffer());
   if (head[0] === 0x50 && head[1] === 0x4b) return openZip(file);                              // "PK"
   if (head[0] === 0x52 && head[1] === 0x61 && head[2] === 0x72 && head[3] === 0x21) {          // "Rar!"
-    if (head[6] === 0x01) return openRar5(file, opts);
-    throw new UnsupportedComicError('Dieses CBR ist im alten RAR4-Format. Bitte mit dem PC-Skript in CBZ umpacken.');
+    if (head[6] === 0x01 || head[6] === 0x00) return openRar5(file, opts);      // RAR5 oder RAR4
+    throw new UnsupportedComicError('Unbekannte RAR-Version.');
   }
   if (head[0] === 0x25 && head[1] === 0x50 && head[2] === 0x44 && head[3] === 0x46) return openPdf(file);   // "%PDF"
   throw new UnsupportedComicError('Unbekanntes Dateiformat (erwartet: CBZ, ZIP, CBR oder PDF).');
