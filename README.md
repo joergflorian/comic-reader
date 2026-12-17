@@ -52,3 +52,7 @@ Mit `?debug=1` schickt die App die Zeilen zusätzlich gebündelt an den Testserv
 gleiche Zeilen in Folge werden zusammengefasst, Server rotiert `logs/app.log` bei 1 MB). Im Code: `dlog('Text')`, `dlog('Text', 'warn')`, `dlog('Text', 'error')`.
 
 Die App besteht aus statischen Dateien ohne Build-Schritt. Eingebundene Bibliotheken: siehe `vendor/README.md`.
+
+## Lizenz
+
+MIT, siehe `LICENSE`. Die mitgelieferten Bibliotheken in `vendor/` (zip.js, libarchive.js, pdf.js, Lucide-Icons) behalten ihre eigenen Lizenzen, siehe `vendor/licenses/`.
