@@ -8,8 +8,9 @@ import { openComic, UnsupportedComicError } from './archive.js';
 import { allComics, putComic, deleteComic, fileKey, requestPersistence } from './db.js';
 import { Reader } from './reader.js';
 import { dlog, now, ms } from './debug.js';
+import { seriesOf } from './series.js';
 
-const BUILD = '4 (17.12.2026)';
+const BUILD = '5 (17.12.2026)';
 const $ = sel => document.querySelector(sel);
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -27,7 +28,7 @@ const collapsed = new Set(JSON.parse(localStorage.getItem('cr.collapsed') || '[]
 
 const state = {
   sort: localStorage.getItem('cr.sort') || 'recent',
-  group: localStorage.getItem('cr.group') || 'folder',
+  group: localStorage.getItem('cr.group') || 'series',
   query: '',
 };
 
@@ -134,40 +135,64 @@ function groupHeader(name, list, key, { markable = true } = {}) {
   return wrap;
 }
 
+// Gruppierungsarten: liefert für ein Comic den Gruppennamen; "order" sortiert die Gruppen, "inner" die Comics darin
+const NO_FOLDER = 'Ohne Ordner', SINGLES = 'Einzelbände';
+const STATUS_ORDER = ['Angefangen', 'Ungelesen', 'Gelesen'];
+const GROUPINGS = {
+  folder: { of: c => c.folder || NO_FOLDER, last: [NO_FOLDER], inner: 'name' },
+  series: { of: c => seriesOf(c.name), last: [SINGLES], inner: 'name', singles: true },
+  status: { of: c => isRead(c) ? 'Gelesen' : c.lastRead ? 'Angefangen' : 'Ungelesen', order: STATUS_ORDER },
+  format: { of: c => formatLabel(c.format) },
+  letter: { of: c => { const ch = c.title.trim().charAt(0).toUpperCase(); return /[A-Z]/.test(ch) ? ch : '#'; }, last: ['#'] },
+};
+
+function groupComics(list, mode) {
+  const g = GROUPINGS[mode];
+  const groups = new Map();
+  for (const c of list) {
+    const name = g.of(c);
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name).push(c);
+  }
+  if (g.singles) {                                   // Serien mit nur einem Band in einer Sammelgruppe zusammenfassen
+    const singles = [];
+    for (const [name, items] of [...groups]) if (items.length === 1) { singles.push(items[0]); groups.delete(name); }
+    if (singles.length) groups.set(SINGLES, singles);
+  }
+  const rank = n => g.order ? g.order.indexOf(n) : (g.last && g.last.includes(n) ? 1 : 0);
+  const names = [...groups.keys()].sort((a, b) => (rank(a) - rank(b)) || collator.compare(a, b));
+  if (g.inner === 'name') for (const items of groups.values()) items.sort((a, b) => collator.compare(a.name, b.name));
+  return names.map(n => [n, groups.get(n)]);
+}
+
 function render() {
   for (const u of coverUrls) URL.revokeObjectURL(u);
   coverUrls = [];
   const grid = $('#grid');
   const list = visibleComics();
-  const grouped = state.group === 'folder' && comics.some(c => c.folder);
+  const mode = state.group;
+  const grouped = mode in GROUPINGS && (mode !== 'folder' || comics.some(c => c.folder));
   if (!grouped) {
     grid.replaceChildren(...list.map(card));
   } else {
     const nodes = [];
-    if (!state.query.trim()) {
-      const reading = comics.filter(c => c.lastRead && c.page < c.pages - 1)
+    if (!state.query.trim() && mode !== 'status') {
+      const reading = comics.filter(c => c.lastRead && !isRead(c))
         .sort((a, b) => b.lastRead - a.lastRead).slice(0, 8);
       if (reading.length) {
         nodes.push(groupHeader('Weiterlesen', reading, '\u0000reading', { markable: false }));
         if (!collapsed.has('\u0000reading')) nodes.push(...reading.map(card));
       }
     }
-    const groups = new Map();
-    for (const c of list) {
-      const g = c.folder || 'Ohne Ordner';
-      if (!groups.has(g)) groups.set(g, []);
-      groups.get(g).push(c);
-    }
-    const names = [...groups.keys()].sort((a, b) =>
-      (a === 'Ohne Ordner') - (b === 'Ohne Ordner') || collator.compare(a, b));
-    for (const g of names) {
-      nodes.push(groupHeader(g, groups.get(g), g));
-      if (!collapsed.has(g)) nodes.push(...groups.get(g).map(card));
+    for (const [name, items] of groupComics(list, mode)) {
+      const key = mode + ':' + name;
+      nodes.push(groupHeader(name, items, key));
+      if (!collapsed.has(key)) nodes.push(...items.map(card));
     }
     grid.replaceChildren(...nodes);
   }
   $('#empty').hidden = comics.length > 0;
-  $('#group').closest('label').hidden = !comics.some(c => c.folder);
+  $('#group').closest('label').hidden = !comics.length;
   renderBanner();
 }
 
