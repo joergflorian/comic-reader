@@ -12,7 +12,7 @@ import { seriesOf } from './series.js';
 import { el } from './dom.js';
 import { icon } from './icons.js';
 
-const BUILD = '15 (17.12.2026)';
+const BUILD = '16 (17.12.2026)';
 const $ = sel => document.querySelector(sel);
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -350,12 +350,15 @@ function openCardMenu(c) {
 function renderBanner() {
   const banner = $('#banner');
   const unlinked = comics.filter(c => !handles.has(c.key)).length;
-  const total = comics.length, linked = total - unlinked;
-  if (!total || linked) { banner.hidden = true; return; }          // teilweise verbunden: zeigt der Status-Knopf oben
+  if (!comics.length || !unlinked) { banner.hidden = true; return; }
   const folder = localStorage.getItem('cr.folder');
-  const text = !FOLDER_PICK ? `${unlinked} Comics sind noch nicht mit ihrer Datei verbunden. Wähle die Dateien aus.`
-    : folder ? `Zum Lesen den Ordner „${folder}“ einmal wählen. Alle Comics werden sofort verbunden, ohne etwas zu kopieren.`
+  const total = comics.length, linked = total - unlinked;
+  let text;
+  if (!FOLDER_PICK) text = `${unlinked} Comics sind noch nicht mit ihrer Datei verbunden. Wähle die Dateien aus.`;
+  else if (!linked) text = folder
+    ? `Zum Lesen den Ordner „${folder}“ einmal wählen. Alle Comics werden sofort verbunden, ohne etwas zu kopieren.`
     : 'Zum Lesen den Comic-Ordner einmal wählen. Alle Comics werden sofort verbunden, ohne etwas zu kopieren.';
+  else text = `${linked} von ${total} Comics verbunden. Wähle den Ordner erneut für die restlichen ${unlinked}.`;
   banner.hidden = false;
   banner.replaceChildren(el('p', {}, text),
     el('button', { class: 'btn primary', type: 'button', onclick: () => pick(FOLDER_PICK ? 'folder' : 'files', 'Alle verbinden') },
