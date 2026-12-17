@@ -1,5 +1,9 @@
 # Änderungen
 
+## 1.0.32 RC (2026-12-17)
+
+- Anpassung „Füllen“ ist jetzt die Standardansicht; früher gespeicherte Anpassungen (Ganze Seite/Breite) werden einmalig zurückgesetzt
+
 ## 1.0.31 RC (2026-12-17)
 
 - Weiterlesen: das zuletzt gelesene Comic groß, weitere als kleine Cover mit Fortschrittsbalken, ein Eintrag pro Serie, „Alle ›“ öffnet den Filter „Angefangen“

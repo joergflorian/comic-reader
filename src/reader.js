@@ -174,7 +174,7 @@ export class Reader {
 
   refreshTools() {
     const s = this.settings, t = this.tools;
-    for (const [k, b] of Object.entries(this.fitBtns)) b.setAttribute('aria-pressed', String((s.fit || 'page') === k));
+    for (const [k, b] of Object.entries(this.fitBtns)) b.setAttribute('aria-pressed', String((s.fit || 'fill') === k));
     t.spread.valueEl.textContent = SPREAD_LABEL[s.spread] || 'Auto';
     t.spread.setAttribute('aria-pressed', String(s.spread !== 'off'));
     t.rtl.valueEl.textContent = s.rtl ? 'R → L' : 'L → R';
@@ -455,7 +455,7 @@ export class Reader {
     this.content.style.height = `${this.ch}px`;
     const SW = this.stage.clientWidth, SH = this.stage.clientHeight;
     const fitW = SW / this.cw, fitH = SH / this.ch;
-    const fit = this.settings.fit;
+    const fit = this.settings.fit || 'fill';
     this.baseScale = fit === 'width' ? fitW : Math.min(fitW, fitH);
     // Füllen: Die ganze Seite bleibt sichtbar (Höhe passt), die Breite wird leicht gestreckt, soweit nötig und erlaubt.
     this.stretch = fit === 'fill' && fitW > fitH ? Math.min(1 + MAX_STRETCH, fitW / fitH) : 1;

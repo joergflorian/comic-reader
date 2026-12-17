@@ -1135,6 +1135,19 @@ function afterClose() {
   if (history.state && history.state.reader) history.back();
 }
 
+// Einmalig: "Füllen" ist die Standardansicht. Früher gespeicherte Anpassungen (damals war "Ganze Seite" Vorgabe) werden verworfen,
+// danach gilt wieder, was man selbst pro Serie wählt.
+if (!localStorage.getItem('cr.fitFill')) {
+  try {
+    const all = readPrefs();
+    for (const k of Object.keys(all)) { delete all[k].fit; if (!Object.keys(all[k]).length) delete all[k]; }
+    localStorage.setItem(PREFS_KEY, JSON.stringify(all));
+    const st = JSON.parse(localStorage.getItem('cr.settings') || 'null');
+    if (st && 'fit' in st) { delete st.fit; localStorage.setItem('cr.settings', JSON.stringify(st)); }
+  } catch { /* ignorieren */ }
+  localStorage.setItem('cr.fitFill', '1');
+}
+
 const reader = new Reader($('#reader'), {
   onPage, onClose: afterClose,
   onPrefs: prefs => { if (active) savePrefs(active, prefs); },
