@@ -9,12 +9,12 @@ import { allComics, putComic, deleteComic, fileKey, requestPersistence } from '.
 import { Reader } from './reader.js';
 import { matchRenames } from './rename.js';
 import { dlog, now, ms, getLog, logStats, clearLog, debugOn, sessionId } from './debug.js';
-import { seriesOf } from './series.js';
+import { seriesOf, seriesKey } from './series.js';
 import { el } from './dom.js';
 import { icon } from './icons.js';
 import { BACKUP_NAME, BACKUP_RE, buildBackup, fingerprint, parseBackup, mergeBackup } from './backup.js';
 
-const BUILD = '23 (17.12.2026)';
+const BUILD = '24 (17.12.2026)';
 const $ = sel => document.querySelector(sel);
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -62,6 +62,7 @@ const formatLabel = f => ({ cbz: 'CBZ', cbr: 'CBR', pdf: 'PDF' }[f] || f.toUpper
 const comicsN = n => `${n} ${n === 1 ? 'Comic' : 'Comics'}`;
 const isRead = c => c.lastRead > 0 && c.page >= c.pages - 1;
 const seriesName = c => c.series || seriesOf(c.name);
+const sameSeries = (a, b) => seriesKey(seriesName(a)) === seriesKey(seriesName(b));
 const compareVolumes = (a, b) => ((a.number != null && b.number != null) ? a.number - b.number : 0) || collator.compare(a.name, b.name);
 
 async function makeCover(blob) {
@@ -174,7 +175,7 @@ const NO_FOLDER = 'Ohne Ordner', SINGLES = 'Einzelbände';
 const STATUS_ORDER = ['Angefangen', 'Ungelesen', 'Gelesen'];
 const GROUPINGS = {
   folder: { label: 'Nach Ordner', of: c => c.folder || NO_FOLDER, last: [NO_FOLDER], inner: 'name' },
-  series: { label: 'Nach Serie', of: seriesName, last: [SINGLES], inner: 'name', singles: true },
+  series: { label: 'Nach Serie', of: seriesName, key: seriesKey, last: [SINGLES], inner: 'name', singles: true },
   status: { label: 'Nach Lesestatus', of: c => isRead(c) ? 'Gelesen' : c.lastRead ? 'Angefangen' : 'Ungelesen', order: STATUS_ORDER },
   format: { label: 'Nach Format', of: c => formatLabel(c.format) },
   letter: { label: 'Nach Anfangsbuchstabe', of: c => { const ch = c.title.trim().charAt(0).toUpperCase(); return /[A-Z]/.test(ch) ? ch : '#'; }, last: ['#'] },
@@ -184,11 +185,27 @@ function isGrouped() { return state.group in GROUPINGS && (state.group !== 'fold
 
 function groupComics(list, mode) {
   const g = GROUPINGS[mode];
-  const groups = new Map();
-  for (const c of list) {
-    const name = g.of(c);
-    if (!groups.has(name)) groups.set(name, []);
-    groups.get(name).push(c);
+  let groups = new Map();
+  if (g.key) {
+    // Schreibvarianten ("Inferno: 1" / "Inferno - 1", Groß-/Kleinschreibung) landen in einer Gruppe; angezeigt wird die häufigste Schreibweise
+    const byKey = new Map();
+    for (const c of list) {
+      const name = g.of(c), k = g.key(name);
+      if (!byKey.has(k)) byKey.set(k, { items: [], spellings: new Map() });
+      const e = byKey.get(k);
+      e.items.push(c);
+      e.spellings.set(name, (e.spellings.get(name) || 0) + 1);
+    }
+    for (const { items, spellings } of byKey.values()) {
+      const best = [...spellings].sort((a, b) => (b[1] - a[1]) || collator.compare(a[0], b[0]))[0][0];
+      groups.set(best, items);
+    }
+  } else {
+    for (const c of list) {
+      const name = g.of(c);
+      if (!groups.has(name)) groups.set(name, []);
+      groups.get(name).push(c);
+    }
   }
   if (g.singles) {                                   // Serien mit nur einem Band in einer Sammelgruppe zusammenfassen
     const singles = [];
@@ -882,19 +899,20 @@ async function removeComic(c) {
 const PREFS_KEY = 'cr.seriesPrefs';
 const readPrefs = () => { try { return JSON.parse(localStorage.getItem(PREFS_KEY) || '{}'); } catch { return {}; } };
 function prefsFor(rec) {
-  const saved = readPrefs()[seriesName(rec)];
+  const all = readPrefs(), name = seriesName(rec);
+  const saved = all[name] || all[Object.keys(all).find(k => seriesKey(k) === seriesKey(name))];
   if (saved) return saved;
   return rec.manga ? { rtl: true } : {};
 }
 function savePrefs(rec, prefs) {
-  const all = readPrefs();
-  all[seriesName(rec)] = prefs;
+  const all = readPrefs(), name = seriesName(rec);
+  for (const k of Object.keys(all)) if (k !== name && seriesKey(k) === seriesKey(name)) delete all[k];   // andere Schreibweisen derselben Serie
+  all[name] = prefs;
   localStorage.setItem(PREFS_KEY, JSON.stringify(all));
 }
 
 function nextComic(rec) {
-  const name = seriesName(rec);
-  const list = comics.filter(c => seriesName(c) === name).sort(compareVolumes);
+  const list = comics.filter(c => sameSeries(c, rec)).sort(compareVolumes);
   const i = list.findIndex(c => c.key === rec.key);
   return i >= 0 && list.length > 1 ? list[i + 1] || null : null;
 }

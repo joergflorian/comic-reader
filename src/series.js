@@ -19,3 +19,13 @@ export function seriesOf(fileName) {
   }
   return s.replace(/[\s,\-–:]+$/, '').trim() || fileName;
 }
+
+/** Vergleichsschlüssel für Serientitel: ignoriert Groß-/Kleinschreibung, Akzente, Satzzeichen ("Inferno: Teil" = "Inferno - Teil") und ein führendes "The". */
+export function seriesKey(name) {
+  const k = String(name).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9À-￿]+/g, ' ')
+    .replace(/^(the|a|an|der|die|das|le|la|les)\s+(?=\S)/, '')
+    .replace(/\s+/g, ' ').trim();
+  return k || String(name).toLowerCase();
+}
