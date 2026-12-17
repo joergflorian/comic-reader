@@ -10,7 +10,7 @@ import { Reader } from './reader.js';
 import { dlog, now, ms } from './debug.js';
 import { seriesOf } from './series.js';
 
-const BUILD = '5 (17.12.2026)';
+const BUILD = '6 (17.12.2026)';
 const $ = sel => document.querySelector(sel);
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -301,9 +301,10 @@ function folderNames(list) {
   const hasSub = list.some(f => rel(f).length > 2);
   return new Map(list.map(f => {
     const parts = rel(f);
-    if (parts.length < 2) return [f, ''];
+    if (parts.length < 2) return [f, undefined];          // Einzeldatei-Auswahl: Gruppe unverändert lassen
     const dirs = parts.slice(0, -1);
-    return [f, (hasSub && dirs.length > 1 ? dirs.slice(1) : dirs).join(' › ')];
+    if (hasSub) return [f, dirs.slice(1).join(' › ')];     // direkt im Hauptordner liegend: ohne Gruppe (kommt ans Ende)
+    return [f, dirs.join(' › ')];
   }));
 }
 
@@ -335,7 +336,7 @@ async function handleFiles(files) {
     const rec = comics.find(c => c.key === key);
     if (!rec) { fresh.push(file); continue; }
     const folder = folders.get(file);
-    if (folder && rec.folder !== folder) { rec.folder = folder; dirty.push(rec); }
+    if (folder !== undefined && (rec.folder || '') !== folder) { rec.folder = folder; dirty.push(rec); }
     first = first || rec;
   }
   await Promise.all(dirty.map(r => putComic(r).catch(() => {})));
@@ -346,7 +347,7 @@ async function handleFiles(files) {
     try {
       const rec = await importFile(file);
       const folder = folders.get(file);
-      if (folder) { rec.folder = folder; await putComic(rec); }
+      if (folder) { rec.folder = folder; await putComic(rec); }          // leer = ohne Gruppe
       first = first || rec;
       if (!(i % 5)) render();                          // Bibliothek wächst sichtbar mit
     } catch (e) {
