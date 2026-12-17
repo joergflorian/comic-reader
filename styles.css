@@ -121,6 +121,19 @@ button, select, input { font: inherit; color: inherit; }
 .bars-hidden .bar { opacity: 0; pointer-events: none; }
 .bars-hidden .bar.top { transform: translateY(-8px); }
 .bars-hidden .bar.bottom { transform: translateY(8px); }
+.crop { position: absolute; overflow: hidden; }
+.icon { width: 22px; height: 22px; flex: none; }
+.btn .icon { width: 18px; height: 18px; margin: 0 2px 0 -4px; vertical-align: -4px; }
+.tool {
+  display: inline-grid; place-items: center; width: 44px; height: 44px; padding: 0; flex: none; cursor: pointer;
+  border: 0; border-radius: 10px; background: none; color: var(--text);
+}
+.tool[hidden] { display: none; }
+.tool[aria-pressed=true] { color: var(--accent); background: rgba(242, 181, 61, .14); }
+.tool:active { background: var(--surface-2); }
+.bar.bottom { flex-direction: column; align-items: stretch; gap: 0; }
+.bar-row { display: flex; align-items: center; gap: 12px; }
+.tools { display: flex; justify-content: center; flex-wrap: wrap; gap: 2px; }
 .bar .title { flex: 1; min-width: 0; text-align: center; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bar input[type=range] { flex: 1; min-height: 44px; accent-color: var(--accent); }
 .pos {
@@ -252,3 +265,23 @@ button, select, input { font: inherit; color: inherit; }
 .thumb span { position: absolute; left: 4px; bottom: 4px; padding: 1px 6px; border-radius: 5px; font-size: 12px; background: rgba(16, 17, 20, .85); color: var(--text); }
 .thumb.current { outline: 3px solid var(--accent); outline-offset: -3px; }
 .thumb.failed { opacity: .5; }
+
+/* Reader: Hilfe */
+.help {
+  position: absolute; inset: 0; z-index: 8; overflow: auto; display: flex; flex-direction: column; gap: 16px; cursor: pointer;
+  padding: calc(20px + var(--safe-t)) calc(20px + var(--safe-r)) calc(20px + var(--safe-b)) calc(20px + var(--safe-l));
+  background: rgba(10, 11, 13, .9);
+}
+.help[hidden] { display: none; }
+.help h2 { font-size: 20px; text-align: center; }
+.help-zones { display: grid; grid-template-columns: 3fr 4fr 3fr; gap: 8px; min-height: 30vh; }
+.help-zone {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 12px; text-align: center;
+  border: 2px dashed rgba(242, 181, 61, .7); border-radius: 12px;
+}
+.help-zone strong { font-size: 18px; color: var(--accent); }
+.help-zone span { font-size: 14px; color: var(--text); }
+.help-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px 28px; }
+.help-item { display: flex; align-items: center; gap: 12px; font-size: 15px; }
+.help-item .icon { color: var(--accent); }
+.help .btn { align-self: center; min-width: 200px; margin-top: 4px; }

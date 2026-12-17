@@ -11,7 +11,7 @@ import { dlog, now, ms } from './debug.js';
 import { seriesOf } from './series.js';
 import { el } from './dom.js';
 
-const BUILD = '10 (17.12.2026)';
+const BUILD = '11 (17.12.2026)';
 const $ = sel => document.querySelector(sel);
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -417,7 +417,18 @@ function openViewSheet() {
       el('button', { class: 'btn', type: 'button', onclick: () => { for (const k of groupKeys()) collapsed.add(k); saveCollapsed(); rebuild(); } }, 'Alle zuklappen'),
       el('button', { class: 'btn', type: 'button', onclick: () => { collapsed.clear(); saveCollapsed(); rebuild(); } }, 'Alle aufklappen')) : null,
     choice('Comics auswählen', 'Mehrere auf einmal als gelesen markieren oder entfernen', startSelect),
-    problems.length ? choice(`Nicht lesbare Dateien (${problems.length})`, 'Anzeigen, warum sie fehlen', openProblems) : null);
+    problems.length ? choice(`Nicht lesbare Dateien (${problems.length})`, 'Anzeigen, warum sie fehlen', openProblems) : null,
+    choice('Hilfe', 'Verbinden, Lesen, Gesten und wo die Daten liegen', openHelp));
+}
+
+function openHelp() {
+  const part = (title, ...lines) => el('div', { class: 'help-part' }, el('h3', {}, title), ...lines.map(t => el('p', { class: 'muted' }, t)));
+  openSheet('Hilfe',
+    part('Comics verbinden', 'Über „+ Hinzufügen“ den Comic-Ordner aus Dateien/iCloud wählen. Dabei wird nichts kopiert, die App liest die Dateien nur.',
+      'Nach jedem Neustart der App den Ordner einmal erneut wählen. Safari erlaubt keinen dauerhaften Zugriff. Alles Gemerkte (Fortschritt, Covers) bleibt erhalten.'),
+    part('Lesen', 'Rand links/rechts antippen blättert, Mitte zeigt die Leiste, Doppeltippen zoomt, nach unten wischen schließt. Im Reader erklärt das „?“ oben alle Symbole.'),
+    part('Ordnen', 'Unter „Ansicht“ gruppierst du nach Ordner, Serie, Status, Format oder Anfangsbuchstabe. Lang drücken oder „⋯“ öffnet das Menü einer Karte.'),
+    part('Wo liegen die Daten?', 'Nur im Speicher von Safari auf diesem Gerät. Die Comics selbst bleiben in iCloud. Ein anderes Gerät hat eine eigene, leere Bibliothek.'));
 }
 const saveCollapsed = () => localStorage.setItem('cr.collapsed', JSON.stringify([...collapsed]));
 function groupKeys() {

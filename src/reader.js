@@ -4,11 +4,71 @@
 
 import { dlog, now, ms } from './debug.js';
 import { el } from './dom.js';
+import { icon } from './icons.js';
 
 const SETTINGS_KEY = 'cr.settings';
-const DEFAULTS = { spread: 'auto', rtl: false, fit: 'page' };
+const DEFAULTS = { spread: 'auto', rtl: false, fit: 'page', trim: true };
+const HELP_KEY = 'cr.helpSeen';
 const MAX_ZOOM = 8;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+// ------------------------------------------------------------------ Rand-Analyse
+// Findet den einfarbigen Rand einer Seite (weiß, schwarz, Papierton) auf einer verkleinerten Kopie. Gibt Anteile 0..1 zurück,
+// die abgeschnitten werden dürfen. Seiten ohne klaren Rand (Bild bis zur Kante, Struktur) bleiben unverändert.
+const cropCache = new WeakMap();
+const NO_CROP = Object.freeze({ l: 0, t: 0, r: 0, b: 0 });
+
+function analyzeCrop(img) {
+  if (cropCache.has(img)) return cropCache.get(img);
+  let crop = NO_CROP;
+  try {
+    const nw = img.naturalWidth, nh = img.naturalHeight;
+    if (nw && nh && nh / nw < 3) {                                   // sehr hohe Streifen (Webtoon) nicht anfassen
+      const w = 120, h = Math.max(16, Math.round(w * nh / nw));
+      const cv = document.createElement('canvas');
+      cv.width = w; cv.height = h;
+      const g = cv.getContext('2d', { willReadFrequently: true });
+      g.drawImage(img, 0, 0, w, h);
+      const d = g.getImageData(0, 0, w, h).data;
+      const px = (x, y) => (y * w + x) * 4;
+      const ring = [];
+      for (let x = 0; x < w; x++) for (const y of [0, 1, h - 2, h - 1]) ring.push(px(x, y));
+      for (let y = 2; y < h - 2; y++) for (const x of [0, 1, w - 2, w - 1]) ring.push(px(x, y));
+      const med = c => { const v = ring.map(i => d[i + c]).sort((a, b) => a - b); return v[v.length >> 1]; };
+      const bg = [med(0), med(1), med(2)];
+      const TOL = 28;
+      const isBg = i => Math.abs(d[i] - bg[0]) <= TOL && Math.abs(d[i + 1] - bg[1]) <= TOL && Math.abs(d[i + 2] - bg[2]) <= TOL;
+      if (ring.filter(isBg).length / ring.length >= 0.85) {          // Rand muss einheitlich sein
+        const rowEmpty = y => { let bad = 0; for (let x = 0; x < w; x++) if (!isBg(px(x, y)) && ++bad > 2) return false; return true; };
+        const colEmpty = x => { let bad = 0; for (let y = 0; y < h; y++) if (!isBg(px(x, y)) && ++bad > 3) return false; return true; };
+        let t = 0, b = h - 1, l = 0, r = w - 1;
+        while (t < h - 1 && rowEmpty(t)) t++;
+        while (b > t && rowEmpty(b)) b--;
+        while (l < w - 1 && colEmpty(l)) l++;
+        while (r > l && colEmpty(r)) r--;
+        const pad = 0.012, cap = 0.3;
+        const f = v => Math.min(cap, Math.max(0, v));
+        let c = { l: f(l / w - pad), t: f(t / h - pad), r: f((w - 1 - r) / w - pad), b: f((h - 1 - b) / h - pad) };
+        for (const k of Object.keys(c)) if (c[k] < 0.01) c[k] = 0;
+        const kept = (1 - c.l - c.r) * (1 - c.t - c.b);
+        if (kept < 0.96 && kept > 0.25) crop = c;                     // nur wenn es sich lohnt
+      }
+    }
+  } catch { crop = NO_CROP; }
+  cropCache.set(img, crop);
+  return crop;
+}
+
+/** Bei Doppelseiten: gleiche Ober-/Unterkante, nur die äußeren Ränder (der Falz bleibt). */
+function cropsFor(imgs, order) {
+  const own = imgs.map(analyzeCrop);
+  if (imgs.length < 2) return own;
+  const t = Math.min(...own.map(c => c.t)), b = Math.min(...own.map(c => c.b));
+  return imgs.map((_, k) => {
+    const visualIndex = order.indexOf(k);
+    return { l: visualIndex === 0 ? own[k].l : 0, r: visualIndex === order.length - 1 ? own[k].r : 0, t, b };
+  });
+}
 
 export class Reader {
   /**
@@ -48,22 +108,115 @@ export class Reader {
     this.message = el('div', { class: 'page-error', hidden: '' });
 
     this.titleEl = el('div', { class: 'title' });
+    const iconBtn = (name, label, fn) => el('button', { class: 'tool', type: 'button', 'aria-label': label, title: label, onclick: fn }, icon(name));
     this.topBar = el('header', { class: 'bar top' },
-      el('button', { class: 'btn', 'aria-label': 'Zurück zur Bibliothek', onclick: () => this.close() }, '‹ Bibliothek'),
+      el('button', { class: 'btn back', type: 'button', 'aria-label': 'Zurück zur Bibliothek', onclick: () => this.close() }, icon('chevron-left'), 'Bibliothek'),
       this.titleEl,
-      el('button', { class: 'btn', 'aria-label': 'Einstellungen und Kapitel', onclick: () => this.toggleSheet(true) }, 'Ansicht'));
+      iconBtn('circle-question-mark', 'Hilfe zur Bedienung', () => this.showHelp()),
+      iconBtn('settings', 'Einstellungen', () => this.toggleSheet(true)));
 
     this.slider = el('input', { type: 'range', min: '1', max: '1', value: '1', 'aria-label': 'Seite' });
     this.posEl = el('button', { class: 'pos', type: 'button', 'aria-label': 'Zu Seite springen', onclick: () => this.startJump() });
     this.scrub = el('div', { class: 'scrub', hidden: '' });
     this.endCard = el('div', { class: 'endcard', hidden: '' });
-    this.bottomBar = el('footer', { class: 'bar bottom' }, this.slider, this.posEl);
+    this.barRow = el('div', { class: 'bar-row' }, this.slider, this.posEl);
+    this.tools = {
+      grid: iconBtn('layout-grid', 'Seitenübersicht', () => this.openGrid()),
+      jump: iconBtn('hash', 'Zu Seitenzahl springen', () => this.startJump()),
+      fit: iconBtn('maximize', 'Anpassen', () => this.cycleFit()),
+      trim: iconBtn('crop', 'Ränder automatisch abschneiden', () => this.toggleSetting('trim', v => v ? 'Ränder: wie im Original' : 'Ränder werden abgeschnitten')),
+      rtl: iconBtn('arrow-left-right', 'Leserichtung Rechts → Links', () => this.toggleSetting('rtl', v => v ? 'Leserichtung: Links → Rechts' : 'Leserichtung: Rechts → Links')),
+      spread: iconBtn('book-open', 'Doppelseite im Querformat', () => this.toggleSpread()),
+      chapters: iconBtn('list', 'Kapitel', () => { this.toggleSheet(true); const c = this.sheetBody.querySelector('.chapters'); if (c) c.scrollIntoView({ block: 'nearest' }); }),
+    };
+    this.toolRow = el('div', { class: 'tools' }, ...Object.values(this.tools));
+    this.bottomBar = el('footer', { class: 'bar bottom' }, this.barRow, this.toolRow);
+    this.help = el('div', { class: 'help', hidden: '', role: 'dialog', 'aria-label': 'Hilfe zur Bedienung', onclick: () => this.hideHelp() });
 
     this.sheet = el('div', { class: 'sheet', hidden: '', onclick: e => { if (e.target === this.sheet) this.toggleSheet(false); } });
     this.sheetBody = el('div', { class: 'sheet-body' });
     this.sheet.append(this.sheetBody);
 
-    r.append(this.stage, this.spinner, this.message, this.scrub, this.endCard, this.topBar, this.bottomBar, this.sheet);
+    r.append(this.stage, this.spinner, this.message, this.scrub, this.endCard, this.topBar, this.bottomBar, this.sheet, this.help);
+  }
+
+  /** Doppelseite und Ränder gelten überall, Richtung und Anpassung pro Serie. */
+  setSetting(key, value) {
+    if (key === 'spread' || key === 'trim') {
+      this.defaults[key] = value;
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(this.defaults));
+    } else {
+      this.prefs[key] = value;
+      this.hooks.onPrefs && this.hooks.onPrefs({ ...this.prefs });
+    }
+    this.settings = { ...this.defaults, ...this.prefs };
+    this.applySettings();
+  }
+
+  toggleSetting(key, message) {
+    const next = !this.settings[key];
+    this.setSetting(key, next);
+    this.flash(message(!next));
+  }
+
+  cycleFit() {
+    const next = this.settings.fit === 'width' ? 'page' : 'width';
+    this.setSetting('fit', next);
+    this.flash(next === 'width' ? 'Anpassen: Breite' : 'Anpassen: Ganze Seite');
+  }
+
+  toggleSpread() {
+    const next = this.settings.spread === 'off' ? 'auto' : 'off';
+    this.setSetting('spread', next);
+    this.flash(next === 'off' ? 'Doppelseite: aus' : 'Doppelseite: im Querformat');
+  }
+
+  refreshTools() {
+    const s = this.settings, t = this.tools;
+    const width = s.fit === 'width';
+    t.fit.replaceChildren(icon(width ? 'move-horizontal' : 'maximize'));
+    t.fit.setAttribute('aria-label', width ? 'Anpassen: Breite (tippen für Ganze Seite)' : 'Anpassen: Ganze Seite (tippen für Breite)');
+    t.fit.title = t.fit.getAttribute('aria-label');
+    t.trim.setAttribute('aria-pressed', String(!!s.trim));
+    t.rtl.setAttribute('aria-pressed', String(!!s.rtl));
+    t.spread.setAttribute('aria-pressed', String(s.spread !== 'off'));
+    t.grid.hidden = !this.comic || this.comic.format === 'cbr';
+    t.chapters.hidden = !this.comic || !(this.comic.chapters || []).length;
+  }
+
+  // ------------------------------------------------------------------ Hilfe
+  showHelp() {
+    const rtl = this.settings.rtl;
+    const zone = (title, text) => el('div', { class: 'help-zone' }, el('strong', {}, title), el('span', {}, text));
+    const item = (name, text) => el('div', { class: 'help-item' }, icon(name), el('span', {}, text));
+    const hasGrid = this.comic && this.comic.format !== 'cbr';
+    this.help.replaceChildren(
+      el('h2', {}, 'So bedienst du den Reader'),
+      el('div', { class: 'help-zones' },
+        zone(rtl ? 'Weiter' : 'Zurück', 'Antippen blättert. Bei vergrößerter Seite erst weiterscrollen.'),
+        zone('Mitte', 'Einmal tippen: Leisten ein/aus. Doppelt tippen: zoomen.'),
+        zone(rtl ? 'Zurück' : 'Weiter', 'Antippen blättert. Bei vergrößerter Seite erst weiterscrollen.')),
+      el('div', { class: 'help-list' },
+        item('move-horizontal', 'Doppeltippen: Ganze Seite → Breite → 2,5× → zurück'),
+        item('arrow-left-right', 'Nach links/rechts wischen blättert, zwei Finger zoomen, ein Finger verschiebt'),
+        item('chevron-left', 'Lang nach unten wischen: zurück zur Bibliothek'),
+        hasGrid ? item('layout-grid', 'Seitenübersicht mit Vorschaubildern') : null,
+        item('hash', 'Zu einer Seitenzahl springen (oder auf „12 / 48“ tippen)'),
+        item('maximize', 'Anpassen: Ganze Seite oder Breite (gilt für die Serie)'),
+        item('crop', 'Weiße oder schwarze Ränder automatisch abschneiden'),
+        item('arrow-left-right', 'Leserichtung Rechts → Links für Manga (gilt für die Serie)'),
+        item('book-open', 'Doppelseite im Querformat'),
+        item('settings', 'Alle Einstellungen und Kapitel')),
+      el('button', { class: 'btn primary', type: 'button' }, 'Verstanden'));
+    this.help.hidden = false;
+    this.setBars(false);
+    clearTimeout(this.barTimer);
+  }
+
+  hideHelp() {
+    if (this.help.hidden) return;
+    this.help.hidden = true;
+    try { localStorage.setItem(HELP_KEY, '1'); } catch { /* ignorieren */ }
   }
 
   buildSheet() {
@@ -72,16 +225,8 @@ export class Reader {
       const group = el('div', { class: 'seg', role: 'group', 'aria-label': label });
       for (const [value, text] of options) {
         const b = el('button', { class: 'seg-btn', 'aria-pressed': String(this.settings[key] === value), onclick: () => {
-          if (key === 'spread') {                                   // Doppelseite: global
-            this.defaults.spread = value;
-            localStorage.setItem(SETTINGS_KEY, JSON.stringify(this.defaults));
-          } else {                                                  // Richtung und Anpassung: pro Serie
-            this.prefs[key] = value;
-            this.hooks.onPrefs && this.hooks.onPrefs({ ...this.prefs });
-          }
-          this.settings = { ...this.defaults, ...this.prefs };
+          this.setSetting(key, value);
           for (const x of group.children) x.setAttribute('aria-pressed', String(x === b));
-          this.applySettings();
         } }, text);
         group.append(b);
       }
@@ -93,10 +238,9 @@ export class Reader {
       seg('Doppelseite', 'spread', [['off', 'Aus'], ['auto', 'Automatisch'], ['on', 'Immer']]),
       seg('Leserichtung (gilt für diese Serie)', 'rtl', [[false, 'Links → Rechts'], [true, 'Rechts → Links (Manga)']]),
       seg('Anpassen (gilt für diese Serie)', 'fit', [['page', 'Ganze Seite'], ['width', 'Breite']]),
+      seg('Ränder', 'trim', [[false, 'Original'], [true, 'Automatisch abschneiden']]),
     );
-    if (this.comic.format !== 'cbr') {
-      this.sheetBody.append(el('button', { class: 'btn', type: 'button', onclick: () => { this.toggleSheet(false); this.openGrid(); } }, 'Seitenübersicht'));
-    }
+    this.sheetBody.append(el('button', { class: 'btn', type: 'button', onclick: () => { this.toggleSheet(false); this.showHelp(); } }, 'Hilfe zur Bedienung'));
     const chapters = this.comic.chapters || [];
     if (chapters.length) {
       const list = el('div', { class: 'chapters' });
@@ -131,8 +275,10 @@ export class Reader {
     this.hideEnd();
     this.setBars(true);
     this.applyDirection();
+    this.refreshTools();
     await this.show(clamp(startPage, 0, comic.pageCount - 1));
-    this.barTimer = setTimeout(() => this.setBars(false), 2500);
+    if (!localStorage.getItem(HELP_KEY)) this.showHelp();               // beim allerersten Lesen die Bedienung zeigen
+    else this.barTimer = setTimeout(() => this.setBars(false), 2500);
   }
 
   async close() {
@@ -144,6 +290,7 @@ export class Reader {
     this.content.replaceChildren();
     this.clearCaches();
     this.hideEnd();
+    this.hideHelp();
     this.root.hidden = true;
     this.hooks.onClose && this.hooks.onClose();
     if (comic) { try { await comic.close(); } catch { /* ignorieren */ } }
@@ -286,15 +433,18 @@ export class Reader {
     const widths = imgs.map(im => im.naturalWidth * H / im.naturalHeight);
     const order = imgs.map((_, k) => k);
     if (this.settings.rtl) order.reverse();
-    let x = 0;
+    const crops = this.settings.trim ? cropsFor(imgs, order) : imgs.map(() => ({ l: 0, t: 0, r: 0, b: 0 }));
+    let x = 0, boxH = H;
     this.content.replaceChildren();
     for (const k of order) {
-      const im = imgs[k];
-      im.style.cssText = `left:${x}px;top:0;width:${widths[k]}px;height:${H}px`;
-      this.content.append(im);
-      x += widths[k];
+      const im = imgs[k], c = crops[k];
+      const bw = widths[k] * (1 - c.l - c.r);
+      boxH = H * (1 - c.t - c.b);
+      im.style.cssText = `left:${-c.l * widths[k]}px;top:${-c.t * H}px;width:${widths[k]}px;height:${H}px`;
+      this.content.append(el('div', { class: 'crop', style: `left:${x}px;top:0;width:${bw}px;height:${boxH}px` }, im));
+      x += bw;
     }
-    this.cw = x; this.ch = H;
+    this.cw = x; this.ch = boxH;
     this.content.style.width = `${this.cw}px`;
     this.content.style.height = `${this.ch}px`;
     const SW = this.stage.clientWidth, SH = this.stage.clientHeight;
@@ -319,6 +469,15 @@ export class Reader {
     this.ty = cy - (cy - this.ty) * ratio;
     this.zoom = newZoom;
     this.apply();
+  }
+
+  /** Doppeltippen wechselt: Ganze Seite → Breite füllen (falls das etwas bringt) → 2,5× → zurück. */
+  nextZoomLevel() {
+    const widthZoom = (this.stage.clientWidth / this.cw) / this.baseScale;
+    const levels = [1];
+    if (widthZoom > 1.12) levels.push(widthZoom);
+    levels.push(Math.max(2.5, levels[levels.length - 1] * 1.6));
+    return levels.find(l => l > this.zoom * 1.05) || 1;
   }
 
   /** Ist der Inhalt in einer Richtung größer als die Bühne (Zoom oder Anpassung "Breite")? */
@@ -390,7 +549,7 @@ export class Reader {
     const n = this.comic.pageCount;
     const input = el('input', { class: 'jump', type: 'number', inputmode: 'numeric', min: '1', max: String(n), value: String(this.page + 1), 'aria-label': `Zu Seite springen (1 bis ${n})` });
     this.posEl.hidden = true;
-    this.bottomBar.append(input);
+    this.barRow.append(input);
     input.focus();
     input.select();
     const finish = go => {
@@ -463,6 +622,7 @@ export class Reader {
 
   applySettings() {
     this.applyDirection();
+    this.refreshTools();
     if (this.comic) this.show(this.page);
   }
 
@@ -550,6 +710,7 @@ export class Reader {
     addEventListener('keydown', e => {
       if (!this.comic || this.root.hidden || !this.sheet.hidden || (e.target && e.target.type === 'number')) return;
       const k = e.key;
+      if (!this.help.hidden) { if (k === 'Escape' || k === 'Enter' || k === ' ') { e.preventDefault(); this.hideHelp(); } return; }
       if (k === 'ArrowRight') this.turn('right');
       else if (k === 'ArrowLeft') this.turn('left');
       else if (k === ' ' || k === 'PageDown') { e.preventDefault(); e.shiftKey ? this.prev() : this.next(); }
@@ -640,7 +801,7 @@ export class Reader {
     if (this.lastTap && now - this.lastTap.t < 300 && Math.hypot(p.x - this.lastTap.x, p.y - this.lastTap.y) < 40) {
       clearTimeout(this.tapTimer);
       this.lastTap = null;
-      this.zoom > 1.2 ? this.zoomAt(1, p.x, p.y) : this.zoomAt(2.5, p.x, p.y);
+      this.zoomAt(this.nextZoomLevel(), p.x, p.y);
       return;
     }
     this.lastTap = { t: now, x: p.x, y: p.y };
