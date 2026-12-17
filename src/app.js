@@ -62,6 +62,8 @@ const metaTitle = m => m && (m.title || (m.series ? m.series + (m.number != null
 const formatLabel = f => ({ cbz: 'CBZ', cbr: 'CBR', pdf: 'PDF' }[f] || f.toUpperCase());
 const comicsN = n => `${n} ${n === 1 ? 'Comic' : 'Comics'}`;
 const isRead = c => c.lastRead > 0 && c.page >= c.pages - 1;
+// Kurztitel für kleine Flächen: ohne Klammerzusätze wie "(2026) (digital) (Empire)"
+const shortTitle = t => t.replace(/\s*[([][^)\]]*[)\]]/g, ' ').replace(/\s+/g, ' ').trim() || t;
 const seriesName = c => c.seriesManual || c.series || seriesOf(c.name);      // von Hand zugewiesen > ComicInfo > aus dem Dateinamen
 
 // Intelligente Gruppierung: Schreibvarianten und sichere Zusätze werden automatisch zusammengelegt, weitere Fälle als Vorschlag angeboten
@@ -250,8 +252,11 @@ function groupComics(list, mode) {
   return names.map(n => [n, groups.get(n)]);
 }
 
+const inProgress = () => comics.filter(c => c.lastRead && !isRead(c)).sort((a, b) => b.lastRead - a.lastRead);
+/** Weiterlesen: pro Serie nur der zuletzt gelesene Band, neueste zuerst. */
 function readingList() {
-  return comics.filter(c => c.lastRead && !isRead(c)).sort((a, b) => b.lastRead - a.lastRead).slice(0, 8);
+  const seen = new Set();
+  return inProgress().filter(c => { const k = groupKey(seriesName(c)); if (seen.has(k)) return false; seen.add(k); return true; });
 }
 
 function render() {
@@ -547,16 +552,28 @@ function renderHeader() {
 
 function renderShelf() {
   const shelf = $('#shelf');
-  const list = state.select || state.query.trim() || state.filter !== 'all' ? [] : readingList().slice(0, 6);
+  const list = state.select || state.query.trim() || state.filter !== 'all' ? [] : readingList().slice(0, 9);
   shelf.hidden = !list.length;
   if (!list.length) return;
-  shelf.replaceChildren(el('h2', { class: 'shelf-title' }, 'Weiterlesen'),
-    el('div', { class: 'shelf-row' }, ...list.map(c => el('button', {
-      class: 'shelf-item', type: 'button', 'aria-label': `Weiterlesen: ${c.title}, Seite ${c.page + 1} von ${c.pages}`,
-      onclick: () => openFromLibrary(c.key),
-    }, c.coverData ? el('img', { src: c.coverData, alt: '', width: 44, height: 66 }) : el('span', { class: 'ph' }),
-    el('span', { class: 'si-text' }, el('strong', {}, c.title), el('span', { class: 'muted' }, `Seite ${c.page + 1} von ${c.pages}`)),
-    el('span', { class: 'si-play', 'aria-hidden': 'true' }, icon('play'))))));
+  const frac = c => Math.max(0, Math.min(1, (c.page + 1) / Math.max(1, c.pages)));
+  const bar = (c, cls = '') => el('span', { class: 'sh-bar ' + cls, 'aria-hidden': 'true' }, el('i', { style: `width:${Math.round(frac(c) * 100)}%` }));
+  const cover = (c, cls) => c.coverData ? el('img', { class: cls, src: c.coverData, alt: '' }) : el('span', { class: cls + ' ph' });
+  const [main, ...rest] = list;
+  const total = inProgress().length;
+  shelf.replaceChildren(
+    el('div', { class: 'shelf-head' }, el('h2', { class: 'shelf-title' }, 'Weiterlesen'),
+      total > list.length || total > 3 ? el('button', {
+        class: 'shelf-all', type: 'button', onclick: () => { state.filter = 'progress'; localStorage.setItem('cr.filter', 'progress'); render(); window.scrollTo(0, 0); },
+      }, `Alle ${total} ›`) : null),
+    el('div', { class: 'shelf-row' },
+      el('button', {
+        class: 'shelf-main', type: 'button', 'aria-label': `Weiterlesen: ${main.title}, Seite ${main.page + 1} von ${main.pages}`, onclick: () => openFromLibrary(main.key),
+      }, cover(main, 'sh-cover'),
+      el('span', { class: 'sh-text' }, el('strong', {}, shortTitle(main.title)), el('span', { class: 'muted' }, `Seite ${main.page + 1} von ${main.pages}`), bar(main, 'big')),
+      el('span', { class: 'si-play', 'aria-hidden': 'true' }, icon('play'))),
+      ...rest.map(c => el('button', {
+        class: 'shelf-mini', type: 'button', 'aria-label': `Weiterlesen: ${c.title}, Seite ${c.page + 1} von ${c.pages}`, title: shortTitle(c.title), onclick: () => openFromLibrary(c.key),
+      }, cover(c, 'sh-cover'), bar(c)))));
 }
 
 // ---------------------------------------------------------------- Popover (Darstellung, Mehr)
@@ -1117,9 +1134,6 @@ function afterClose() {
   window.scrollTo(0, libScroll);                      // dort weitermachen, wo man in der Bibliothek war
   if (history.state && history.state.reader) history.back();
 }
-
-// Kurztitel für kleine Flächen: ohne Klammerzusätze wie "(2026) (digital) (Empire)"
-const shortTitle = t => t.replace(/\s*[([][^)\]]*[)\]]/g, ' ').replace(/\s+/g, ' ').trim() || t;
 
 const reader = new Reader($('#reader'), {
   onPage, onClose: afterClose,

@@ -32,10 +32,10 @@ node tools/cbr2cbz.mjs <datei.cbr | ordner> [--out <zielordner>] [--force]
 
 ## Versionen
 
-Zählweise `1.<nn> RC` (zweistellig, „RC“ = Release Candidate bis zur Freigabe), zu sehen unten in der Bibliothek und unter **Mehr**. Die Version steht
+Zählweise `1.0.<nn> RC` (Hauptversion.Meilenstein.Veröffentlichung, „RC“ = Release Candidate bis zur Freigabe), zu sehen unten in der Bibliothek und unter **Mehr**. Die Version steht
 nur in `package.json`; `node tools/release.mjs` zieht sie nach `src/version.js` und in den Cache-Namen des Service Workers nach und ergänzt
 `CHANGELOG.md` aus den Commit-Titeln seit dem letzten Tag. Ablauf je Veröffentlichung: Änderungen committen, `node tools/release.mjs`
-(`--final` für die Freigabe ohne RC, `--major` für 2.00), Release committen, mit `git tag v1.31-rc` markieren, pushen.
+(`--final` für die Freigabe ohne RC, `--minor` für den nächsten Meilenstein), Release committen, mit `git tag v1.0.31-rc` markieren, pushen. Vor dem Veröffentlichen wird immer nachgefragt.
 
 ## Entwicklung
 

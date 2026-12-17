@@ -1,6 +1,12 @@
 # Änderungen
 
-## 1.01 – 1.30 RC (bis 2026-12-17)
+## 1.0.31 RC (2026-12-17)
+
+- Weiterlesen: das zuletzt gelesene Comic groß, weitere als kleine Cover mit Fortschrittsbalken, ein Eintrag pro Serie, „Alle ›“ öffnet den Filter „Angefangen“
+- Versionierung 1.0.<nn> RC mit einer einzigen Quelle (package.json) und dem Werkzeug tools/release.mjs
+
+
+## 1.0.1 – 1.0.30 RC (bis 2026-12-17)
 
 - Comic Reader PWA: CBZ, CBR (RAR5), ZIP and PDF reader for iPad
 - Folder import, one-tap relinking and grouping by folder
