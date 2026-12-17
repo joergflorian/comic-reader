@@ -7,9 +7,12 @@ import { el } from './dom.js';
 import { icon } from './icons.js';
 
 const SETTINGS_KEY = 'cr.settings';
-const DEFAULTS = { spread: 'auto', rtl: false, fit: 'page', trim: true };
+const DEFAULTS = { spread: 'auto', rtl: false, fit: 'fill', trim: true };
 const HELP_KEY = 'cr.helpSeen';
+const FIT_LABELS = { page: 'Ganze Seite', fill: 'Füllen (leicht gestreckt)', width: 'Breite' };
+const FIT_ICONS = { page: 'maximize', fill: 'maximize-2', width: 'move-horizontal' };
 const MAX_ZOOM = 8;
+const MAX_STRETCH = 0.15;      // Modus "Füllen": Seite darf bis zu 15 % breiter gezogen werden, damit die Breite genutzt wird
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 // ------------------------------------------------------------------ Rand-Analyse
@@ -88,7 +91,7 @@ export class Reader {
     this.blobCache = new Map(); // Index -> Promise<Blob>              (komprimiert: klein, darf weiter vorausgeladen werden)
     this.token = 0;
     this.zoom = 1; this.tx = 0; this.ty = 0;
-    this.baseScale = 1; this.cw = 1; this.ch = 1;
+    this.baseScale = 1; this.stretch = 1; this.cw = 1; this.ch = 1;   // stretch: zusätzliche Dehnung nur in der Breite
     this.pointers = new Map();
     this.gesture = null;
     this.lastTap = null;
@@ -160,9 +163,10 @@ export class Reader {
   }
 
   cycleFit() {
-    const next = this.settings.fit === 'width' ? 'page' : 'width';
+    const order = ['page', 'fill', 'width'];
+    const next = order[(order.indexOf(this.settings.fit) + 1) % order.length];
     this.setSetting('fit', next);
-    this.flash(next === 'width' ? 'Anpassen: Breite' : 'Anpassen: Ganze Seite');
+    this.flash(`Anpassen: ${FIT_LABELS[next]}`);
   }
 
   toggleSpread() {
@@ -173,9 +177,8 @@ export class Reader {
 
   refreshTools() {
     const s = this.settings, t = this.tools;
-    const width = s.fit === 'width';
-    t.fit.replaceChildren(icon(width ? 'move-horizontal' : 'maximize'));
-    t.fit.setAttribute('aria-label', width ? 'Anpassen: Breite (tippen für Ganze Seite)' : 'Anpassen: Ganze Seite (tippen für Breite)');
+    t.fit.replaceChildren(icon(FIT_ICONS[s.fit] || 'maximize'));
+    t.fit.setAttribute('aria-label', `Anpassen: ${FIT_LABELS[s.fit] || FIT_LABELS.page} (tippen zum Wechseln)`);
     t.fit.title = t.fit.getAttribute('aria-label');
     t.trim.setAttribute('aria-pressed', String(!!s.trim));
     t.rtl.setAttribute('aria-pressed', String(!!s.rtl));
@@ -202,7 +205,7 @@ export class Reader {
         item('chevron-left', 'Lang nach unten wischen: zurück zur Bibliothek'),
         hasGrid ? item('layout-grid', 'Seitenübersicht mit Vorschaubildern') : null,
         item('hash', 'Zu einer Seitenzahl springen (oder auf „12 / 48“ tippen)'),
-        item('maximize', 'Anpassen: Ganze Seite oder Breite (gilt für die Serie)'),
+        item('maximize', 'Anpassen: Ganze Seite, Füllen (Seite bleibt ganz sichtbar, wird bis 15 % gestreckt) oder Breite'),
         item('crop', 'Weiße oder schwarze Ränder automatisch abschneiden'),
         item('arrow-left-right', 'Leserichtung Rechts → Links für Manga (gilt für die Serie)'),
         item('book-open', 'Doppelseite im Querformat'),
@@ -237,7 +240,7 @@ export class Reader {
       el('div', { class: 'sheet-head' }, el('h2', {}, 'Ansicht'), el('button', { class: 'btn', onclick: () => this.toggleSheet(false) }, 'Fertig')),
       seg('Doppelseite', 'spread', [['off', 'Aus'], ['auto', 'Automatisch'], ['on', 'Immer']]),
       seg('Leserichtung (gilt für diese Serie)', 'rtl', [[false, 'Links → Rechts'], [true, 'Rechts → Links (Manga)']]),
-      seg('Anpassen (gilt für diese Serie)', 'fit', [['page', 'Ganze Seite'], ['width', 'Breite']]),
+      seg('Anpassen (gilt für diese Serie)', 'fit', [['page', 'Ganze Seite'], ['fill', 'Füllen (leicht gestreckt)'], ['width', 'Breite']]),
       seg('Ränder', 'trim', [[false, 'Original'], [true, 'Automatisch abschneiden']]),
     );
     this.sheetBody.append(el('button', { class: 'btn', type: 'button', onclick: () => { this.toggleSheet(false); this.showHelp(); } }, 'Hilfe zur Bedienung'));
@@ -448,17 +451,21 @@ export class Reader {
     this.content.style.width = `${this.cw}px`;
     this.content.style.height = `${this.ch}px`;
     const SW = this.stage.clientWidth, SH = this.stage.clientHeight;
-    this.baseScale = this.settings.fit === 'width' ? SW / this.cw : Math.min(SW / this.cw, SH / this.ch);
+    const fitW = SW / this.cw, fitH = SH / this.ch;
+    const fit = this.settings.fit;
+    this.baseScale = fit === 'width' ? fitW : Math.min(fitW, fitH);
+    // Füllen: Die ganze Seite bleibt sichtbar (Höhe passt), die Breite wird leicht gestreckt, soweit nötig und erlaubt.
+    this.stretch = fit === 'fill' && fitW > fitH ? Math.min(1 + MAX_STRETCH, fitW / fitH) : 1;
     this.apply();
   }
 
   apply() {
     const SW = this.stage.clientWidth, SH = this.stage.clientHeight;
-    const s = this.baseScale * this.zoom;
-    const w = this.cw * s, h = this.ch * s;
+    const s = this.baseScale * this.zoom, sx = s * this.stretch;
+    const w = this.cw * sx, h = this.ch * s;
     this.tx = w <= SW ? (SW - w) / 2 : clamp(this.tx, SW - w, 0);
     this.ty = h <= SH ? (SH - h) / 2 : clamp(this.ty, SH - h, 0);
-    this.content.style.transform = `translate3d(${this.tx}px,${this.ty}px,0) scale(${s})`;
+    this.content.style.transform = `translate3d(${this.tx}px,${this.ty}px,0) scale(${sx},${s})`;
   }
 
   zoomAt(newZoom, cx, cy) {
@@ -473,7 +480,7 @@ export class Reader {
 
   /** Doppeltippen wechselt: Ganze Seite → Breite füllen (falls das etwas bringt) → 2,5× → zurück. */
   nextZoomLevel() {
-    const widthZoom = (this.stage.clientWidth / this.cw) / this.baseScale;
+    const widthZoom = (this.stage.clientWidth / (this.cw * this.stretch)) / this.baseScale;
     const levels = [1];
     if (widthZoom > 1.12) levels.push(widthZoom);
     levels.push(Math.max(2.5, levels[levels.length - 1] * 1.6));
@@ -483,7 +490,7 @@ export class Reader {
   /** Ist der Inhalt in einer Richtung größer als die Bühne (Zoom oder Anpassung "Breite")? */
   scrollable() {
     const s = this.baseScale * this.zoom;
-    return { x: this.cw * s > this.stage.clientWidth + 1, y: this.ch * s > this.stage.clientHeight + 1 };
+    return { x: this.cw * s * this.stretch > this.stage.clientWidth + 1, y: this.ch * s > this.stage.clientHeight + 1 };
   }
 
   /** Verschiebt mit Animation (nur für Tipp-Schritte, nicht beim Ziehen). */
@@ -508,7 +515,7 @@ export class Reader {
     if (!sc.x && !sc.y) return false;
     const SW = this.stage.clientWidth, SH = this.stage.clientHeight;
     const k = this.baseScale * this.zoom;
-    const minX = Math.min(0, SW - this.cw * k), minY = Math.min(0, SH - this.ch * k);
+    const minX = Math.min(0, SW - this.cw * k * this.stretch), minY = Math.min(0, SH - this.ch * k);
     const rtl = this.settings.rtl;
     const forward = (visual === 'right') !== rtl;
     const eps = 2;
@@ -530,7 +537,7 @@ export class Reader {
     const sc = this.scrollable();
     const SW = this.stage.clientWidth, SH = this.stage.clientHeight, k = this.baseScale * this.zoom;
     if (sc.y) this.ty = Math.min(0, SH - this.ch * k);
-    if (sc.x) this.tx = this.settings.rtl ? 0 : Math.min(0, SW - this.cw * k);
+    if (sc.x) this.tx = this.settings.rtl ? 0 : Math.min(0, SW - this.cw * k * this.stretch);
     this.apply();
   }
 

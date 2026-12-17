@@ -11,7 +11,7 @@ import { dlog, now, ms } from './debug.js';
 import { seriesOf } from './series.js';
 import { el } from './dom.js';
 
-const BUILD = '11 (17.12.2026)';
+const BUILD = '12 (17.12.2026)';
 const $ = sel => document.querySelector(sel);
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
