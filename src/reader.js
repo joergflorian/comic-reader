@@ -18,7 +18,9 @@ export class Reader {
   constructor(root, hooks = {}) {
     this.root = root;
     this.hooks = hooks;
-    this.settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') };
+    this.defaults = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') };   // globale Vorgaben
+    this.prefs = {};                 // Überschreibungen für die aktuelle Serie (rtl, fit)
+    this.settings = { ...this.defaults };
     this.comic = null;
     this.page = 0;
     this.current = null;        // { pages: number[], imgs: HTMLImageElement[] }
@@ -52,14 +54,16 @@ export class Reader {
       el('button', { class: 'btn', 'aria-label': 'Einstellungen und Kapitel', onclick: () => this.toggleSheet(true) }, 'Ansicht'));
 
     this.slider = el('input', { type: 'range', min: '1', max: '1', value: '1', 'aria-label': 'Seite' });
-    this.posEl = el('div', { class: 'pos' });
+    this.posEl = el('button', { class: 'pos', type: 'button', 'aria-label': 'Zu Seite springen', onclick: () => this.startJump() });
+    this.scrub = el('div', { class: 'scrub', hidden: '' });
+    this.endCard = el('div', { class: 'endcard', hidden: '' });
     this.bottomBar = el('footer', { class: 'bar bottom' }, this.slider, this.posEl);
 
     this.sheet = el('div', { class: 'sheet', hidden: '', onclick: e => { if (e.target === this.sheet) this.toggleSheet(false); } });
     this.sheetBody = el('div', { class: 'sheet-body' });
     this.sheet.append(this.sheetBody);
 
-    r.append(this.stage, this.spinner, this.message, this.topBar, this.bottomBar, this.sheet);
+    r.append(this.stage, this.spinner, this.message, this.scrub, this.endCard, this.topBar, this.bottomBar, this.sheet);
   }
 
   buildSheet() {
@@ -68,8 +72,14 @@ export class Reader {
       const group = el('div', { class: 'seg', role: 'group', 'aria-label': label });
       for (const [value, text] of options) {
         const b = el('button', { class: 'seg-btn', 'aria-pressed': String(this.settings[key] === value), onclick: () => {
-          this.settings[key] = value;
-          localStorage.setItem(SETTINGS_KEY, JSON.stringify(this.settings));
+          if (key === 'spread') {                                   // Doppelseite: global
+            this.defaults.spread = value;
+            localStorage.setItem(SETTINGS_KEY, JSON.stringify(this.defaults));
+          } else {                                                  // Richtung und Anpassung: pro Serie
+            this.prefs[key] = value;
+            this.hooks.onPrefs && this.hooks.onPrefs({ ...this.prefs });
+          }
+          this.settings = { ...this.defaults, ...this.prefs };
           for (const x of group.children) x.setAttribute('aria-pressed', String(x === b));
           this.applySettings();
         } }, text);
@@ -81,9 +91,12 @@ export class Reader {
     this.sheetBody.replaceChildren(
       el('div', { class: 'sheet-head' }, el('h2', {}, 'Ansicht'), el('button', { class: 'btn', onclick: () => this.toggleSheet(false) }, 'Fertig')),
       seg('Doppelseite', 'spread', [['off', 'Aus'], ['auto', 'Automatisch'], ['on', 'Immer']]),
-      seg('Leserichtung', 'rtl', [[false, 'Links → Rechts'], [true, 'Rechts → Links (Manga)']]),
-      seg('Anpassen', 'fit', [['page', 'Ganze Seite'], ['width', 'Breite']]),
+      seg('Leserichtung (gilt für diese Serie)', 'rtl', [[false, 'Links → Rechts'], [true, 'Rechts → Links (Manga)']]),
+      seg('Anpassen (gilt für diese Serie)', 'fit', [['page', 'Ganze Seite'], ['width', 'Breite']]),
     );
+    if (this.comic.format !== 'cbr') {
+      this.sheetBody.append(el('button', { class: 'btn', type: 'button', onclick: () => { this.toggleSheet(false); this.openGrid(); } }, 'Seitenübersicht'));
+    }
     const chapters = this.comic.chapters || [];
     if (chapters.length) {
       const list = el('div', { class: 'chapters' });
@@ -99,14 +112,23 @@ export class Reader {
   }
 
   // ------------------------------------------------------------------ Öffnen / Schließen
-  async open(comic, { title = '', startPage = 0 } = {}) {
+  clearCaches() {
+    for (const p of this.imgCache.values()) p.then(img => URL.revokeObjectURL(img.dataset.url), () => {});
+    this.imgCache.clear();
+    this.blobCache.clear();
+  }
+
+  async open(comic, { title = '', startPage = 0, prefs = {} } = {}) {
+    this.clearCaches();
+    this.token++;
     this.comic = comic;
+    this.prefs = { ...prefs };
+    this.settings = { ...this.defaults, ...this.prefs };
     this.titleEl.textContent = title;
     this.slider.max = String(comic.pageCount);
     this.root.hidden = false;
     this.sheet.hidden = true;
-    this.imgCache.clear();
-    this.blobCache.clear();
+    this.hideEnd();
     this.setBars(true);
     this.applyDirection();
     await this.show(clamp(startPage, 0, comic.pageCount - 1));
@@ -120,9 +142,8 @@ export class Reader {
     this.current = null;
     clearTimeout(this.barTimer);
     this.content.replaceChildren();
-    for (const p of this.imgCache.values()) p.then(img => URL.revokeObjectURL(img.dataset.url), () => {});
-    this.imgCache.clear();
-    this.blobCache.clear();
+    this.clearCaches();
+    this.hideEnd();
     this.root.hidden = true;
     this.hooks.onClose && this.hooks.onClose();
     if (comic) { try { await comic.close(); } catch { /* ignorieren */ } }
@@ -217,7 +238,16 @@ export class Reader {
     p = clamp(p, 0, total - 1);
     const token = ++this.token;
     const slow = setTimeout(() => { this.spinner.hidden = false; }, 200);
+    let hinted = false;
+    const hint = setTimeout(() => {                              // iCloud-Dateien werden beim ersten Zugriff erst geladen
+      if (token !== this.token) return;
+      hinted = true;
+      this.message.textContent = 'Wird geladen … bei Dateien aus iCloud kann das dauern.';
+      this.message.onclick = null;
+      this.message.hidden = false;
+    }, 3500);
     this.message.hidden = true;
+    this.hideEnd();
     const tShow = now();
     try {
       const wantPair = !single && p > 0 && p + 1 < total && this.wantsSpread();
@@ -243,6 +273,8 @@ export class Reader {
       this.message.onclick = () => this.show(p, { single });
     } finally {
       clearTimeout(slow);
+      clearTimeout(hint);
+      if (hinted && token === this.token && this.message.textContent.startsWith('Wird geladen')) this.message.hidden = true;
       if (token === this.token) this.spinner.hidden = true;
     }
   }
@@ -281,6 +313,7 @@ export class Reader {
 
   zoomAt(newZoom, cx, cy) {
     newZoom = clamp(newZoom, 1, MAX_ZOOM);
+    if (newZoom > 1.05) this.setBars(false);
     const ratio = newZoom / this.zoom;
     this.tx = cx - (cx - this.tx) * ratio;
     this.ty = cy - (cy - this.ty) * ratio;
@@ -350,6 +383,82 @@ export class Reader {
     this.posEl.textContent = first === last ? `${first} / ${n}` : `${first}–${last} / ${n}`;
   }
 
+  /** Tippen auf "12 / 48": Seitenzahl eintippen und springen. */
+  startJump() {
+    if (!this.comic) return;
+    clearTimeout(this.barTimer);
+    const n = this.comic.pageCount;
+    const input = el('input', { class: 'jump', type: 'number', inputmode: 'numeric', min: '1', max: String(n), value: String(this.page + 1), 'aria-label': `Zu Seite springen (1 bis ${n})` });
+    this.posEl.hidden = true;
+    this.bottomBar.append(input);
+    input.focus();
+    input.select();
+    const finish = go => {
+      if (!input.isConnected) return;
+      const v = parseInt(input.value, 10);
+      input.remove();
+      this.posEl.hidden = false;
+      if (go && v >= 1) this.show(Math.min(v, n) - 1);
+    };
+    input.addEventListener('keydown', e => {
+      if (e.key === 'Enter') finish(true);
+      else if (e.key === 'Escape') { e.stopPropagation(); finish(false); }
+    });
+    input.addEventListener('blur', () => finish(false));
+  }
+
+  /** Miniaturen aller Seiten (nur CBZ/PDF; bei CBR wäre das Entpacken zu teuer). Lädt nur sichtbare Seiten. */
+  openGrid() {
+    const n = this.comic.pageCount;
+    const urls = new Map();
+    const overlay = el('div', { class: 'grid-overlay' });
+    const closeGrid = () => { io.disconnect(); for (const u of urls.values()) URL.revokeObjectURL(u); overlay.remove(); };
+    const list = el('div', { class: 'thumbs' });
+    overlay.append(el('div', { class: 'grid-head' }, el('h2', {}, 'Seiten'), el('button', { class: 'btn', type: 'button', onclick: closeGrid }, 'Schließen')), list);
+
+    let busy = 0; const queue = [];
+    const pump = () => {
+      while (busy < 2 && queue.length) {
+        const [i, cell] = queue.shift();
+        busy++;
+        this.thumb(i).then(url => { urls.set(i, url); cell.replaceChildren(el('img', { src: url, alt: '' }), el('span', {}, String(i + 1))); })
+          .catch(() => { cell.classList.add('failed'); })
+          .finally(() => { busy--; pump(); });
+      }
+    };
+    const io = new IntersectionObserver(entries => {
+      for (const en of entries) {
+        if (!en.isIntersecting) continue;
+        io.unobserve(en.target);
+        queue.push([Number(en.target.dataset.i), en.target]);
+      }
+      pump();
+    }, { root: overlay, rootMargin: '200px' });
+
+    for (let i = 0; i < n; i++) {
+      const cell = el('button', { class: 'thumb' + (i === this.page ? ' current' : ''), type: 'button', 'data-i': String(i), 'aria-label': `Seite ${i + 1}`,
+        onclick: () => { closeGrid(); this.show(i); } }, el('span', {}, String(i + 1)));
+      list.append(cell);
+      io.observe(cell);
+    }
+    this.root.append(overlay);
+    list.children[this.page] && list.children[this.page].scrollIntoView({ block: 'center' });
+  }
+
+  async thumb(i) {
+    const blob = await this.comic.getPage(i);
+    let bmp;
+    try { bmp = await createImageBitmap(blob, { resizeWidth: 220, resizeQuality: 'medium' }); }
+    catch { bmp = await createImageBitmap(blob); }
+    const w = 220, h = Math.max(1, Math.round(bmp.height * w / bmp.width));
+    const canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    canvas.getContext('2d').drawImage(bmp, 0, 0, w, h);
+    if (bmp.close) bmp.close();
+    const out = await new Promise((res, rej) => canvas.toBlob(b => b ? res(b) : rej(new Error('Miniatur')), 'image/jpeg', 0.7));
+    return URL.createObjectURL(out);
+  }
+
   applyDirection() { this.slider.style.direction = this.settings.rtl ? 'rtl' : 'ltr'; }
 
   applySettings() {
@@ -361,7 +470,7 @@ export class Reader {
   next() {
     if (!this.current) return;
     const target = this.page + this.current.pages.length;
-    if (target >= this.comic.pageCount) return this.flash('Ende erreicht');
+    if (target >= this.comic.pageCount) return this.showEnd();
     this.show(target);
   }
 
@@ -390,6 +499,25 @@ export class Reader {
     this.flashTimer = setTimeout(() => { this.message.hidden = true; }, 1200);
   }
 
+  /** Am Ende des Bandes: Hinweis mit "Weiter mit nächstem Band" (falls die App einen kennt). */
+  showEnd() {
+    const info = this.hooks.onEnd ? this.hooks.onEnd() : null;
+    const buttons = [];
+    if (info && info.linked) {
+      buttons.push(el('button', { class: 'btn primary', type: 'button', onclick: () => { this.hideEnd(); this.hooks.onNext && this.hooks.onNext(); } }, `Weiter: ${info.title}`));
+    }
+    buttons.push(el('button', { class: 'btn', type: 'button', onclick: () => this.close() }, 'Zur Bibliothek'));
+    this.endCard.replaceChildren(...[
+      el('strong', {}, 'Ende erreicht'),
+      info && !info.linked ? el('span', { class: 'muted' }, `Nächster Band „${info.title}“ ist nicht verbunden.`) : null,
+      el('div', { class: 'endcard-actions' }, ...buttons),
+    ].filter(Boolean));
+    this.endCard.hidden = false;
+    this.setBars(false);
+  }
+
+  hideEnd() { this.endCard.hidden = true; }
+
   setBars(visible) {
     this.root.classList.toggle('bars-hidden', !visible);
   }
@@ -411,11 +539,16 @@ export class Reader {
     // Safari-eigenes Seiten-Zoomen verhindern
     for (const t of ['gesturestart', 'gesturechange', 'gestureend']) st.addEventListener(t, e => e.preventDefault());
 
-    this.slider.addEventListener('input', () => { this.posEl.textContent = `${this.slider.value} / ${this.comic ? this.comic.pageCount : ''}`; });
-    this.slider.addEventListener('change', () => this.show(Number(this.slider.value) - 1, { single: false }));
+    this.slider.addEventListener('input', () => {
+      const text = `${this.slider.value} / ${this.comic ? this.comic.pageCount : ''}`;
+      this.posEl.textContent = text;
+      this.scrub.textContent = text;
+      this.scrub.hidden = false;
+    });
+    this.slider.addEventListener('change', () => { this.scrub.hidden = true; this.show(Number(this.slider.value) - 1, { single: false }); });
 
     addEventListener('keydown', e => {
-      if (!this.comic || this.root.hidden || !this.sheet.hidden) return;
+      if (!this.comic || this.root.hidden || !this.sheet.hidden || (e.target && e.target.type === 'number')) return;
       const k = e.key;
       if (k === 'ArrowRight') this.turn('right');
       else if (k === 'ArrowLeft') this.turn('left');
@@ -443,6 +576,7 @@ export class Reader {
 
   onDown(e) {
     if (!this.current) return;
+    this.hideEnd();
     this.stage.setPointerCapture(e.pointerId);
     const p = this.pos(e);
     this.pointers.set(e.pointerId, p);
@@ -492,6 +626,8 @@ export class Reader {
     if (!g.moved && dt < 500) return this.onTap(p);
     if (g.moved && !g.pinched && !this.scrollable().x && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) {
       this.turn(dx < 0 ? 'right' : 'left');      // Wischen nach links = vorwärts (bei Manga umgekehrt)
+    } else if (g.moved && !g.pinched && !this.scrollable().y && dy > 160 && dy > Math.abs(dx) * 1.5 && dt < 700) {
+      this.close();                               // langes Wischen nach unten: zurück zur Bibliothek
     }
   }
 

@@ -15,6 +15,22 @@ const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'i
 const JUNK_RE = /(^|\/)(__MACOSX(\/|$)|\.[^/]*(\/|$))/;
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
+const COMICINFO_RE = /(^|\/)ComicInfo\.xml$/i;
+
+/** Wertet eine ComicInfo.xml aus (Standard vieler Comic-Tools): Titel, Serie, Bandnummer, Manga von rechts nach links. */
+export function parseComicInfo(xml) {
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length) return null;
+  const txt = tag => { const n = doc.getElementsByTagName(tag)[0]; return (n && n.textContent.trim()) || null; };
+  const num = parseFloat((txt('Number') || '').replace(',', '.'));
+  return {
+    title: txt('Title'), series: txt('Series'),
+    number: Number.isFinite(num) ? num : null,
+    manga: /RightToLeft/i.test(txt('Manga') || ''),
+  };
+}
+const titleFromMeta = m => m && (m.title || (m.series ? m.series + (m.number != null ? ' #' + m.number : '') : null));
+
 const mimeOf = name => MIME[name.split('.').pop().toLowerCase()] || 'image/jpeg';
 const isPage = name => IMG_RE.test(name) && !JUNK_RE.test(name);
 const byName = (a, b) => collator.compare(a.name, b.name);
@@ -71,17 +87,13 @@ async function openZip(file) {
                    .map(e => ({ name: e.filename, entry: e }))
                    .sort(byName);
   if (!pages.length) throw new UnsupportedComicError('Im Archiv wurden keine Bilder gefunden.');
-  let title = null;
-  const info = all.find(e => /(^|\/)ComicInfo\.xml$/i.test(e.filename));
+  let meta = null;
+  const info = all.find(e => COMICINFO_RE.test(e.filename));
   if (info) {
-    try {
-      const xml = await info.getData(new zip.TextWriter());
-      const t = /<Title>([^<]+)<\/Title>/i.exec(xml), s = /<Series>([^<]+)<\/Series>/i.exec(xml), n = /<Number>([^<]+)<\/Number>/i.exec(xml);
-      title = t ? t[1].trim() : (s ? s[1].trim() + (n ? ' #' + n[1].trim() : '') : null);
-    } catch { /* ComicInfo ist optional */ }
+    try { meta = parseComicInfo(await info.getData(new zip.TextWriter())); } catch { /* ComicInfo ist optional */ }
   }
   return {
-    format: 'cbz', title, pageCount: pages.length, chapters: chaptersOf(pages),
+    format: 'cbz', title: titleFromMeta(meta), readMeta: async () => meta, pageCount: pages.length, chapters: chaptersOf(pages),
     getPage: i => pages[i].entry.getData(new zip.BlobWriter(mimeOf(pages[i].name))),
     close: () => reader.close(),
   };
@@ -185,8 +197,21 @@ async function openRar5(file, opts) {
   const pages = scan.entries.filter(e => isPage(e.name)).sort(byName);
   if (!pages.length) throw new UnsupportedComicError('Im Archiv wurden keine Bilder gefunden.');
   const pool = readerPool(3);
+  const infoEntry = scan.entries.find(e => COMICINFO_RE.test(e.name) && e.dataSize < (1 << 20));
   return {
     format: 'cbr', title: null, pageCount: pages.length, chapters: chaptersOf(pages), index: scan,
+    async readMeta() {                      // ComicInfo.xml ist klein: bei Bedarf einzeln entpacken
+      if (!infoEntry) return null;
+      try {
+        const blob = infoEntry.method === 0
+          ? file.slice(infoEntry.dataOffset, infoEntry.dataOffset + infoEntry.dataSize)
+          : await pool.run(-1, () => buildMiniRar(file, scan, infoEntry), async ar => {
+            const [first] = await ar.getFilesArray();
+            return new Blob([await first.file.extract()]);
+          }, true);
+        return parseComicInfo(await blob.text());
+      } catch { return null; }
+    },
     getPage(i, urgent = false) {
       const e = pages[i];
       const type = mimeOf(e.name);
@@ -227,7 +252,7 @@ async function openPdf(file) {
   const doc = await task.promise;
   const gate = limiter(1);
   return {
-    format: 'pdf', title: null, pageCount: doc.numPages, chapters: [],
+    format: 'pdf', title: null, readMeta: async () => null, pageCount: doc.numPages, chapters: [],
     getPage: i => gate(async () => {
       const page = await doc.getPage(i + 1);
       const base = page.getViewport({ scale: 1 });

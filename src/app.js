@@ -11,7 +11,7 @@ import { dlog, now, ms } from './debug.js';
 import { seriesOf } from './series.js';
 import { el } from './dom.js';
 
-const BUILD = '7 (17.12.2026)';
+const BUILD = '9 (17.12.2026)';
 const $ = sel => document.querySelector(sel);
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -53,9 +53,12 @@ function toast(text, { error = false, sticky = false } = {}) {
 const hideToast = () => { $('#toast').hidden = true; };
 
 const titleFromName = name => name.replace(/\.(cbz|cbr|zip|rar|pdf)$/i, '').replace(/_/g, ' ').trim();
+const metaTitle = m => m && (m.title || (m.series ? m.series + (m.number != null ? ' #' + m.number : '') : null));
 const formatLabel = f => ({ cbz: 'CBZ', cbr: 'CBR', pdf: 'PDF' }[f] || f.toUpperCase());
 const comicsN = n => `${n} ${n === 1 ? 'Comic' : 'Comics'}`;
 const isRead = c => c.lastRead > 0 && c.page >= c.pages - 1;
+const seriesName = c => c.series || seriesOf(c.name);
+const compareVolumes = (a, b) => ((a.number != null && b.number != null) ? a.number - b.number : 0) || collator.compare(a.name, b.name);
 
 async function makeCover(blob) {
   const W = 360, MAX_H = 540;
@@ -86,7 +89,7 @@ function openSheet(title, ...nodes) {
   const sh = $('#libSheet');
   sh.querySelector('.sheet-body').replaceChildren(
     el('div', { class: 'sheet-head' }, el('h2', {}, title), el('button', { class: 'btn', type: 'button', onclick: closeSheet }, 'Fertig')),
-    ...nodes);
+    ...nodes.filter(Boolean));
   sh.hidden = false;
 }
 function closeSheet() { $('#libSheet').hidden = true; }
@@ -137,7 +140,7 @@ const NO_FOLDER = 'Ohne Ordner', SINGLES = 'Einzelbände';
 const STATUS_ORDER = ['Angefangen', 'Ungelesen', 'Gelesen'];
 const GROUPINGS = {
   folder: { label: 'Nach Ordner', of: c => c.folder || NO_FOLDER, last: [NO_FOLDER], inner: 'name' },
-  series: { label: 'Nach Serie', of: c => seriesOf(c.name), last: [SINGLES], inner: 'name', singles: true },
+  series: { label: 'Nach Serie', of: seriesName, last: [SINGLES], inner: 'name', singles: true },
   status: { label: 'Nach Lesestatus', of: c => isRead(c) ? 'Gelesen' : c.lastRead ? 'Angefangen' : 'Ungelesen', order: STATUS_ORDER },
   format: { label: 'Nach Format', of: c => formatLabel(c.format) },
   letter: { label: 'Nach Anfangsbuchstabe', of: c => { const ch = c.title.trim().charAt(0).toUpperCase(); return /[A-Z]/.test(ch) ? ch : '#'; }, last: ['#'] },
@@ -161,7 +164,7 @@ function groupComics(list, mode) {
   }
   const rank = n => g.order ? g.order.indexOf(n) : (g.last && g.last.includes(n) ? 1 : 0);
   const names = [...groups.keys()].sort((a, b) => (rank(a) - rank(b)) || collator.compare(a, b));
-  if (g.inner === 'name') for (const items of groups.values()) items.sort((a, b) => collator.compare(a.name, b.name));
+  if (g.inner === 'name') for (const items of groups.values()) items.sort(compareVolumes);
   return names.map(n => [n, groups.get(n)]);
 }
 
@@ -421,19 +424,50 @@ async function importFile(file) {
     const t1 = now();
     const cover = await makeCover(await comic.getPage(0));
     dlog(`Import: Cover erzeugt in ${ms(t1)}, gesamt ${ms(t0)}`);
+    const meta = await comic.readMeta();
     const rec = {
       key: fileKey(file), name: file.name, size: file.size,
-      title: comic.title || titleFromName(file.name),
+      title: comic.title || metaTitle(meta) || titleFromName(file.name),
       format: comic.format, pages: comic.pageCount, chapters: comic.chapters || [],
-      page: 0, lastRead: 0, added: Date.now(), cover,
+      page: 0, lastRead: 0, added: Date.now(), cover, metaChecked: true,
       index: comic.index || null,         // RAR: Kopfdaten-Index, damit das Öffnen nicht erneut alle Header liest
     };
+    applyMeta(rec, meta);
     await putComic(rec);
     comics.push(rec);
     return rec;
   } finally {
     await comic.close();
   }
+}
+
+// ComicInfo.xml: Serie und Bandnummer verbessern die Gruppierung, Manga-Flag stellt die Leserichtung vor
+function applyMeta(rec, meta) {
+  rec.metaChecked = true;
+  if (!meta) return;
+  if (meta.series) rec.series = meta.series;
+  if (meta.number != null) rec.number = meta.number;
+  if (meta.manga) rec.manga = true;
+}
+
+/** Bereits importierte Comics bekommen ihre Metadaten nachträglich, sobald sie verbunden sind (nur ComicInfo lesen). */
+async function backfillMeta() {
+  const todo = comics.filter(c => !c.metaChecked && handles.has(c.key));
+  if (!todo.length) return;
+  dlog(`Metadaten nachladen: ${todo.length} Comics`);
+  for (const [i, rec] of todo.entries()) {
+    showProgress(`Lese Metadaten ${i + 1} von ${todo.length}: ${rec.name}`, i / todo.length);
+    try {
+      if (rec.format !== 'pdf') {
+        const comic = await openComic(handles.get(rec.key), { index: rec.index });
+        try { applyMeta(rec, await comic.readMeta()); } finally { await comic.close(); }
+      }
+    } catch (e) { dlog(`Metadaten-Fehler: ${rec.name}: ${(e && e.message) || e}`); }
+    rec.metaChecked = true;
+    await putComic(rec).catch(() => {});
+    if (!(i % 10)) render();
+  }
+  showProgress(null);
 }
 
 // Ordnername aus webkitRelativePath: Gibt es Unterordner, ist der gewählte Ordner nur die Wurzel und fällt weg.
@@ -496,7 +530,8 @@ async function handleFiles(files) {
   }
   await Promise.all(dirty.map(r => putComic(r).catch(() => {})));
   render();
-  if (fresh.length) { importing = true; await acquireWakeLock(); }
+  const needMeta = comics.some(c => !c.metaChecked && handles.has(c.key));
+  if (fresh.length || needMeta) { importing = true; await acquireWakeLock(); }
   try {
     for (const [i, file] of fresh.entries()) {
       const key = fileKey(file);
@@ -516,6 +551,7 @@ async function handleFiles(files) {
         addProblem(file, reason);
       }
     }
+    await backfillMeta();
   } finally {
     importing = false;
     releaseWakeLock();
@@ -542,6 +578,48 @@ async function removeComic(c) {
 }
 
 // ---------------------------------------------------------------- Lesen
+// Leserichtung und Anpassung merkt sich die App pro Serie (z. B. Manga immer von rechts nach links)
+const PREFS_KEY = 'cr.seriesPrefs';
+const readPrefs = () => { try { return JSON.parse(localStorage.getItem(PREFS_KEY) || '{}'); } catch { return {}; } };
+function prefsFor(rec) {
+  const saved = readPrefs()[seriesName(rec)];
+  if (saved) return saved;
+  return rec.manga ? { rtl: true } : {};
+}
+function savePrefs(rec, prefs) {
+  const all = readPrefs();
+  all[seriesName(rec)] = prefs;
+  localStorage.setItem(PREFS_KEY, JSON.stringify(all));
+}
+
+function nextComic(rec) {
+  const name = seriesName(rec);
+  const list = comics.filter(c => seriesName(c) === name).sort(compareVolumes);
+  const i = list.findIndex(c => c.key === rec.key);
+  return i >= 0 && list.length > 1 ? list[i + 1] || null : null;
+}
+
+/** Vom Reader aus direkt zum nächsten Band wechseln (ohne Umweg über die Bibliothek). */
+async function continueWith(rec) {
+  if (!handles.has(rec.key)) return;
+  toast('Öffne …', { sticky: true });
+  let comic;
+  try {
+    comic = await openComic(handles.get(rec.key), { index: rec.index });
+  } catch (e) {
+    hideToast();
+    toast(`${rec.title}: ${(e && e.message) || e}`, { error: true });
+    return;
+  }
+  hideToast();
+  flushProgress();
+  const old = reader.comic;
+  active = rec;
+  if (comic.index && !rec.index) { rec.index = comic.index; putComic(rec).catch(() => {}); }
+  await reader.open(comic, { title: rec.title, startPage: rec.page >= rec.pages - 1 ? 0 : rec.page, prefs: prefsFor(rec) });
+  if (old) old.close().catch(() => {});
+}
+
 function openFromLibrary(key) {
   const rec = comics.find(c => c.key === key);
   if (!rec) return;
@@ -563,6 +641,7 @@ function openFromLibrary(key) {
 
 async function startReading(rec) {
   toast('Öffne …', { sticky: true });
+  const slowOpen = setTimeout(() => toast('Öffne … Dateien aus iCloud werden dabei erst geladen und brauchen etwas länger.', { sticky: true }), 3000);
   let comic;
   try {
     const t0 = now();
@@ -570,17 +649,19 @@ async function startReading(rec) {
     dlog(`Öffnen: ${rec.name} (${comic.format}, ${comic.pageCount} Seiten) in ${ms(t0)}`);
     if (comic.index && !rec.index) { rec.index = comic.index; putComic(rec).catch(() => {}); }
   } catch (e) {
+    clearTimeout(slowOpen);
     hideToast();
     toast(`${rec.title}: ${(e && e.message) || e}`, { error: true });
     return;
   }
+  clearTimeout(slowOpen);
   hideToast();
   active = rec;
   libScroll = window.scrollY;
   history.pushState({ reader: true }, '');
   $('#library').hidden = true;
   const start = rec.page >= rec.pages - 1 ? 0 : rec.page;      // fertig gelesen: von vorn
-  await reader.open(comic, { title: rec.title, startPage: start });
+  await reader.open(comic, { title: rec.title, startPage: start, prefs: prefsFor(rec) });
 }
 
 function onPage(page) {
@@ -606,7 +687,15 @@ function afterClose() {
   if (history.state && history.state.reader) history.back();
 }
 
-const reader = new Reader($('#reader'), { onPage, onClose: afterClose });
+const reader = new Reader($('#reader'), {
+  onPage, onClose: afterClose,
+  onPrefs: prefs => { if (active) savePrefs(active, prefs); },
+  onEnd: () => {
+    const next = active && nextComic(active);
+    return next ? { title: next.title, linked: handles.has(next.key) } : null;
+  },
+  onNext: () => { const next = active && nextComic(active); if (next) continueWith(next); },
+});
 addEventListener('popstate', () => { if (!$('#reader').hidden) reader.close(); });
 addEventListener('pagehide', flushProgress);
 document.addEventListener('visibilitychange', () => {
