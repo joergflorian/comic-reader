@@ -9,8 +9,9 @@ import { allComics, putComic, deleteComic, fileKey, requestPersistence } from '.
 import { Reader } from './reader.js';
 import { dlog, now, ms } from './debug.js';
 import { seriesOf } from './series.js';
+import { el } from './dom.js';
 
-const BUILD = '6 (17.12.2026)';
+const BUILD = '7 (17.12.2026)';
 const $ = sel => document.querySelector(sel);
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -21,15 +22,22 @@ let coverUrls = [];
 let saveTimer = null;
 let pickStart = 0;             // nur für die Zeitmessung im Debug-Log
 let active = null;             // Datensatz des geöffneten Comics
+let libScroll = 0;             // Scrollposition der Bibliothek, solange gelesen wird
 
 const COMIC_RE = /\.(cbz|cbr|zip|rar|pdf)$/i;
 const FOLDER_PICK = 'webkitdirectory' in HTMLInputElement.prototype;   // Safari ab iOS 18.4
 const collapsed = new Set(JSON.parse(localStorage.getItem('cr.collapsed') || '[]'));
+const selected = new Set();
+const SIZES = { s: 118, m: 150, l: 200 };
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 
 const state = {
   sort: localStorage.getItem('cr.sort') || 'recent',
   group: localStorage.getItem('cr.group') || 'series',
+  filter: localStorage.getItem('cr.filter') || 'all',
+  size: localStorage.getItem('cr.size') || 'm',
   query: '',
+  select: false,
 };
 
 // ---------------------------------------------------------------- Hilfsfunktionen
@@ -46,6 +54,8 @@ const hideToast = () => { $('#toast').hidden = true; };
 
 const titleFromName = name => name.replace(/\.(cbz|cbr|zip|rar|pdf)$/i, '').replace(/_/g, ' ').trim();
 const formatLabel = f => ({ cbz: 'CBZ', cbr: 'CBR', pdf: 'PDF' }[f] || f.toUpperCase());
+const comicsN = n => `${n} ${n === 1 ? 'Comic' : 'Comics'}`;
+const isRead = c => c.lastRead > 0 && c.page >= c.pages - 1;
 
 async function makeCover(blob) {
   const W = 360, MAX_H = 540;
@@ -71,10 +81,39 @@ async function makeCover(blob) {
   return new Promise((res, rej) => canvas.toBlob(b => b ? res(b) : rej(new Error('Cover fehlgeschlagen')), 'image/jpeg', 0.82));
 }
 
+// ---------------------------------------------------------------- Sheets (Menüs von unten)
+function openSheet(title, ...nodes) {
+  const sh = $('#libSheet');
+  sh.querySelector('.sheet-body').replaceChildren(
+    el('div', { class: 'sheet-head' }, el('h2', {}, title), el('button', { class: 'btn', type: 'button', onclick: closeSheet }, 'Fertig')),
+    ...nodes);
+  sh.hidden = false;
+}
+function closeSheet() { $('#libSheet').hidden = true; }
+$('#libSheet').addEventListener('click', e => { if (e.target === e.currentTarget) closeSheet(); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#libSheet').hidden) closeSheet(); });
+
+const choice = (title, desc, onclick, cls = '') =>
+  el('button', { class: 'choice ' + cls, type: 'button', onclick }, el('strong', {}, title), desc ? el('span', { class: 'muted' }, desc) : null);
+
+function segRow(label, value, options, onPick) {
+  const group = el('div', { class: 'seg', role: 'group', 'aria-label': label });
+  for (const [v, t] of options) group.append(el('button', { class: 'seg-btn', type: 'button', 'aria-pressed': String(value === v), onclick: () => onPick(v) }, t));
+  return el('div', { class: 'row' }, el('div', { class: 'label' }, label), group);
+}
+
 // ---------------------------------------------------------------- Bibliothek anzeigen
+const FILTERS = [
+  ['all', 'Alle', () => true],
+  ['unread', 'Ungelesen', c => !c.lastRead],
+  ['progress', 'Angefangen', c => c.lastRead > 0 && !isRead(c)],
+  ['read', 'Gelesen', c => isRead(c)],
+];
+
 function visibleComics() {
   const q = state.query.trim().toLowerCase();
-  const list = comics.filter(c => !q || c.title.toLowerCase().includes(q) || c.name.toLowerCase().includes(q));
+  const pass = (FILTERS.find(f => f[0] === state.filter) || FILTERS[0])[2];
+  const list = comics.filter(c => pass(c) && (!q || c.title.toLowerCase().includes(q) || c.name.toLowerCase().includes(q)));
   const by = {
     recent: (a, b) => (b.lastRead - a.lastRead) || (b.added - a.added),
     added: (a, b) => b.added - a.added,
@@ -83,10 +122,7 @@ function visibleComics() {
   return list.sort(by);
 }
 
-const comicsN = n => `${n} ${n === 1 ? 'Comic' : 'Comics'}`;
-const isRead = c => c.lastRead > 0 && c.page >= c.pages - 1;
-
-async function setGroupRead(list, read) {
+async function setRead(list, read) {
   const t = Date.now();
   for (const c of list) {
     if (read) { c.page = Math.max(0, c.pages - 1); c.lastRead = c.lastRead || t; }
@@ -96,55 +132,19 @@ async function setGroupRead(list, read) {
   render();
 }
 
-// Kopfzeile einer Gruppe: Ein-/Ausklappen und (bei echten Gruppen) alle Comics als gelesen/ungelesen markieren
-function groupHeader(name, list, key, { markable = true } = {}) {
-  const wrap = document.createElement('div');
-  wrap.className = 'group-head';
-
-  const h = document.createElement('button');
-  h.type = 'button';
-  h.className = 'group-title';
-  h.setAttribute('aria-expanded', String(!collapsed.has(key)));
-  h.innerHTML = '<span class="chev" aria-hidden="true">▾</span><span class="name"></span><span class="count"></span>';
-  h.querySelector('.name').textContent = name;
-  h.querySelector('.count').textContent = list.length;
-  h.addEventListener('click', () => {
-    if (collapsed.has(key)) collapsed.delete(key); else collapsed.add(key);
-    localStorage.setItem('cr.collapsed', JSON.stringify([...collapsed]));
-    render();
-  });
-  wrap.append(h);
-
-  if (markable) {
-    const unread = list.filter(c => !isRead(c));
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'group-action';
-    b.textContent = unread.length ? 'Alle gelesen' : 'Alle ungelesen';
-    b.setAttribute('aria-label', unread.length
-      ? `${name}: ${comicsN(unread.length)} als gelesen markieren`
-      : `${name}: alle Comics als ungelesen markieren`);
-    b.addEventListener('click', () => {
-      const msg = unread.length
-        ? `${comicsN(unread.length)} in „${name}“ als gelesen markieren?`
-        : `${comicsN(list.length)} in „${name}“ als ungelesen zurücksetzen? Der Lesefortschritt geht dabei verloren.`;
-      if (confirm(msg)) setGroupRead(unread.length ? unread : list, !!unread.length);
-    });
-    wrap.append(b);
-  }
-  return wrap;
-}
-
 // Gruppierungsarten: liefert für ein Comic den Gruppennamen; "order" sortiert die Gruppen, "inner" die Comics darin
 const NO_FOLDER = 'Ohne Ordner', SINGLES = 'Einzelbände';
 const STATUS_ORDER = ['Angefangen', 'Ungelesen', 'Gelesen'];
 const GROUPINGS = {
-  folder: { of: c => c.folder || NO_FOLDER, last: [NO_FOLDER], inner: 'name' },
-  series: { of: c => seriesOf(c.name), last: [SINGLES], inner: 'name', singles: true },
-  status: { of: c => isRead(c) ? 'Gelesen' : c.lastRead ? 'Angefangen' : 'Ungelesen', order: STATUS_ORDER },
-  format: { of: c => formatLabel(c.format) },
-  letter: { of: c => { const ch = c.title.trim().charAt(0).toUpperCase(); return /[A-Z]/.test(ch) ? ch : '#'; }, last: ['#'] },
+  folder: { label: 'Nach Ordner', of: c => c.folder || NO_FOLDER, last: [NO_FOLDER], inner: 'name' },
+  series: { label: 'Nach Serie', of: c => seriesOf(c.name), last: [SINGLES], inner: 'name', singles: true },
+  status: { label: 'Nach Lesestatus', of: c => isRead(c) ? 'Gelesen' : c.lastRead ? 'Angefangen' : 'Ungelesen', order: STATUS_ORDER },
+  format: { label: 'Nach Format', of: c => formatLabel(c.format) },
+  letter: { label: 'Nach Anfangsbuchstabe', of: c => { const ch = c.title.trim().charAt(0).toUpperCase(); return /[A-Z]/.test(ch) ? ch : '#'; }, last: ['#'] },
 };
+const READING_KEY = '\u0000reading';
+
+function isGrouped() { return state.group in GROUPINGS && (state.group !== 'folder' || comics.some(c => c.folder)); }
 
 function groupComics(list, mode) {
   const g = GROUPINGS[mode];
@@ -165,50 +165,108 @@ function groupComics(list, mode) {
   return names.map(n => [n, groups.get(n)]);
 }
 
+function readingList() {
+  return comics.filter(c => c.lastRead && !isRead(c)).sort((a, b) => b.lastRead - a.lastRead).slice(0, 8);
+}
+
 function render() {
   for (const u of coverUrls) URL.revokeObjectURL(u);
   coverUrls = [];
+  $('#library').style.setProperty('--card-min', (SIZES[state.size] || 150) + 'px');
+  $('#library').classList.toggle('selecting', state.select);
   const grid = $('#grid');
   const list = visibleComics();
-  const mode = state.group;
-  const grouped = mode in GROUPINGS && (mode !== 'folder' || comics.some(c => c.folder));
-  if (!grouped) {
-    grid.replaceChildren(...list.map(card));
+  if (!list.length && comics.length) {
+    grid.replaceChildren(el('p', { class: 'muted none' }, 'Keine Comics in dieser Ansicht.'));
+  } else if (!isGrouped()) {
+    grid.replaceChildren(el('div', { class: 'grid' }, ...list.map(card)));
   } else {
-    const nodes = [];
-    if (!state.query.trim() && mode !== 'status') {
-      const reading = comics.filter(c => c.lastRead && !isRead(c))
-        .sort((a, b) => b.lastRead - a.lastRead).slice(0, 8);
-      if (reading.length) {
-        nodes.push(groupHeader('Weiterlesen', reading, '\u0000reading', { markable: false }));
-        if (!collapsed.has('\u0000reading')) nodes.push(...reading.map(card));
-      }
-    }
-    for (const [name, items] of groupComics(list, mode)) {
-      const key = mode + ':' + name;
-      nodes.push(groupHeader(name, items, key));
-      if (!collapsed.has(key)) nodes.push(...items.map(card));
-    }
-    grid.replaceChildren(...nodes);
+    const sections = [];
+    const section = (name, items, key, opts) => {
+      const open = !collapsed.has(key);
+      sections.push(el('section', { class: 'group' }, groupHeader(name, items, key, opts), open ? el('div', { class: 'grid' }, ...items.map(card)) : null));
+    };
+    const reading = !state.query.trim() && state.filter === 'all' && state.group !== 'status' ? readingList() : [];
+    if (reading.length) section('Weiterlesen', reading, READING_KEY, { markable: false });
+    for (const [name, items] of groupComics(list, state.group)) section(name, items, state.group + ':' + name);
+    grid.replaceChildren(...sections);
   }
   $('#empty').hidden = comics.length > 0;
-  $('#group').closest('label').hidden = !comics.length;
+  renderFilters();
   renderBanner();
+  renderSelbar();
+}
+
+function renderFilters() {
+  const box = $('#filters');
+  box.hidden = !comics.length;
+  box.replaceChildren(...FILTERS.map(([key, label, fn]) =>
+    el('button', {
+      class: 'seg-btn', type: 'button', 'aria-pressed': String(state.filter === key),
+      onclick: () => { state.filter = key; localStorage.setItem('cr.filter', key); render(); },
+    }, label + ' ', el('span', { class: 'n' }, String(comics.filter(fn).length)))));
+}
+
+// Kopfzeile einer Gruppe: Ein-/Ausklappen und alle Comics als gelesen/ungelesen markieren (bzw. in der Auswahl wählen)
+function groupHeader(name, list, key, { markable = true } = {}) {
+  const readN = list.filter(isRead).length;
+  const title = el('button', {
+    class: 'group-title', type: 'button', 'aria-expanded': String(!collapsed.has(key)),
+    onclick: () => {
+      if (collapsed.has(key)) collapsed.delete(key); else collapsed.add(key);
+      localStorage.setItem('cr.collapsed', JSON.stringify([...collapsed]));
+      render();
+    },
+  }, el('span', { class: 'chev', 'aria-hidden': 'true' }, '▾'), el('span', { class: 'name' }, name),
+  el('span', { class: 'count' }, readN ? `${readN} von ${list.length} gelesen` : String(list.length)));
+  const head = el('div', { class: 'group-head' }, title);
+
+  if (markable && state.select) {
+    const all = list.every(c => selected.has(c.key));
+    head.append(el('button', {
+      class: 'group-action', type: 'button',
+      onclick: () => { for (const c of list) all ? selected.delete(c.key) : selected.add(c.key); render(); },
+    }, all ? 'Abwählen' : 'Alle wählen'));
+  } else if (markable) {
+    const unread = list.filter(c => !isRead(c));
+    head.append(el('button', {
+      class: 'group-action', type: 'button',
+      'aria-label': unread.length ? `${name}: ${comicsN(unread.length)} als gelesen markieren` : `${name}: alle Comics als ungelesen markieren`,
+      onclick: () => {
+        const msg = unread.length
+          ? `${comicsN(unread.length)} in „${name}“ als gelesen markieren?`
+          : `${comicsN(list.length)} in „${name}“ als ungelesen zurücksetzen? Der Lesefortschritt geht dabei verloren.`;
+        if (confirm(msg)) setRead(unread.length ? unread : list, !!unread.length);
+      },
+    }, unread.length ? 'Alle gelesen' : 'Alle ungelesen'));
+  }
+  return head;
 }
 
 function card(c) {
   const linked = handles.has(c.key);
-  const li = document.createElement('div');
-  li.className = 'card' + (linked ? '' : ' offline');
+  const sel = state.select && selected.has(c.key);
+  const li = el('div', { class: 'card' + (linked ? '' : ' offline') + (sel ? ' selected' : ''), 'data-key': c.key });
 
-  const open = document.createElement('button');
-  open.className = 'card-open';
-  open.type = 'button';
-  open.setAttribute('aria-label', `${c.title} öffnen`);
-  open.addEventListener('click', () => openFromLibrary(c.key));
+  const open = el('button', { class: 'card-open', type: 'button', 'aria-label': `${c.title} ${state.select ? 'auswählen' : 'öffnen'}` });
+  // Lange drücken öffnet das Menü, kurzes Tippen öffnet das Comic
+  let lpTimer = null, lpFired = false, sx = 0, sy = 0;
+  const cancelLp = () => clearTimeout(lpTimer);
+  open.addEventListener('pointerdown', e => {
+    if (state.select) return;
+    lpFired = false; sx = e.clientX; sy = e.clientY;
+    lpTimer = setTimeout(() => { lpFired = true; openCardMenu(c); }, 550);
+  });
+  open.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - sx, e.clientY - sy) > 10) cancelLp(); });
+  for (const t of ['pointerup', 'pointercancel', 'pointerleave']) open.addEventListener(t, cancelLp);
+  open.addEventListener('contextmenu', e => e.preventDefault());
+  open.addEventListener('click', () => {
+    if (lpFired) { lpFired = false; return; }
+    if (state.select) { selected.has(c.key) ? selected.delete(c.key) : selected.add(c.key); render(); return; }
+    openFromLibrary(c.key);
+  });
 
-  const cover = document.createElement('div');
-  cover.className = 'cover';
+  const cover = el('div', { class: 'cover' });
   if (c.cover) {
     const img = new Image();
     img.alt = '';
@@ -218,57 +276,140 @@ function card(c) {
     img.src = url;
     cover.append(img);
   }
-  if (!linked) {
-    const b = document.createElement('span');
-    b.className = 'badge';
-    b.textContent = 'Datei wählen';
-    cover.append(b);
-  }
-  const pct = c.pages > 1 ? Math.round(100 * Math.min(c.page + 1, c.pages) / c.pages) : 0;
-  if (c.lastRead) {
-    const p = document.createElement('div');
-    p.className = 'progress';
-    p.innerHTML = `<i style="width:${pct}%"></i>`;
-    cover.append(p);
+  if (state.select) cover.append(el('span', { class: 'check' + (sel ? ' on' : ''), 'aria-hidden': 'true' }, sel ? '✓' : ''));
+  else if (isRead(c)) cover.append(el('span', { class: 'done', 'aria-label': 'Gelesen' }, '✓'));
+  if (c.lastRead && !isRead(c)) {
+    const pct = c.pages > 1 ? Math.round(100 * Math.min(c.page + 1, c.pages) / c.pages) : 0;
+    cover.append(el('div', { class: 'progress' }, el('i', { style: `width:${pct}%` })));
   }
 
-  const title = document.createElement('div');
-  title.className = 'card-title';
-  title.textContent = c.title;
-  const meta = document.createElement('div');
-  meta.className = 'card-meta';
-  meta.textContent = c.lastRead ? `Seite ${c.page + 1} von ${c.pages} · ${formatLabel(c.format)}` : `${c.pages} Seiten · ${formatLabel(c.format)}`;
-  open.append(cover, title, meta);
-
-  const menu = document.createElement('button');
-  menu.className = 'card-menu';
-  menu.type = 'button';
-  menu.textContent = '⋯';
-  menu.setAttribute('aria-label', `${c.title}: aus Bibliothek entfernen`);
-  menu.addEventListener('click', () => removeComic(c));
-
-  li.append(open, menu);
+  const meta = c.lastRead ? `Seite ${c.page + 1} von ${c.pages} · ${formatLabel(c.format)}` : `${c.pages} Seiten · ${formatLabel(c.format)}`;
+  open.append(cover, el('div', { class: 'card-title' }, c.title), el('div', { class: 'card-meta' }, meta));
+  li.append(open);
+  if (!state.select) {
+    li.append(el('button', { class: 'card-menu', type: 'button', 'aria-label': `${c.title}: Menü`, onclick: () => openCardMenu(c) }, '⋯'));
+  }
   return li;
 }
 
+function openCardMenu(c) {
+  const read = isRead(c);
+  const info = [c.name, `${(c.size / 1048576).toFixed(0)} MB`, `${c.pages} Seiten`, c.folder].filter(Boolean).join(' · ');
+  openSheet(c.title,
+    el('p', { class: 'muted small' }, info),
+    choice(read ? 'Als ungelesen markieren' : 'Als gelesen markieren', '', () => { closeSheet(); setRead([c], !read); }),
+    c.lastRead && !read ? choice('Lesefortschritt zurücksetzen', 'Beginnt wieder bei Seite 1', () => { closeSheet(); setRead([c], false); }) : null,
+    choice('Aus Bibliothek entfernen', 'Die Datei selbst bleibt unverändert', () => { closeSheet(); removeComic(c); }, 'danger'));
+}
+
+// ---------------------------------------------------------------- Banner, Auswahlmodus, Ansicht, Probleme
 function renderBanner() {
   const banner = $('#banner');
   const unlinked = comics.filter(c => !handles.has(c.key)).length;
   if (!comics.length || !unlinked) { banner.hidden = true; return; }
+  const folder = localStorage.getItem('cr.folder');
+  const total = comics.length, linked = total - unlinked;
+  let text;
+  if (!FOLDER_PICK) text = `${unlinked} Comics sind noch nicht mit ihrer Datei verbunden. Wähle die Dateien aus.`;
+  else if (!linked) text = folder
+    ? `Zum Lesen den Ordner „${folder}“ einmal wählen. Alle Comics werden sofort verbunden, ohne etwas zu kopieren.`
+    : 'Zum Lesen den Comic-Ordner einmal wählen. Alle Comics werden sofort verbunden, ohne etwas zu kopieren.';
+  else text = `${linked} von ${total} Comics verbunden. Wähle den Ordner erneut für die restlichen ${unlinked}.`;
   banner.hidden = false;
-  banner.replaceChildren();
-  const p = document.createElement('p');
-  p.textContent = FOLDER_PICK
-    ? (unlinked === comics.length
-        ? 'Zum Lesen den Comic-Ordner einmal wählen. Alle Comics darin werden sofort verbunden, ohne etwas zu kopieren.'
-        : `${unlinked} Comics sind noch nicht verbunden. Wähle den Ordner erneut.`)
-    : `${unlinked} Comics sind noch nicht mit ihrer Datei verbunden. Wähle die Dateien aus.`;
-  const b = document.createElement('button');
-  b.className = 'btn primary';
-  b.type = 'button';
-  b.textContent = FOLDER_PICK ? 'Alle verbinden' : 'Dateien verbinden';
-  b.addEventListener('click', () => { pendingKey = null; pickStart = now(); dlog('Klick: Alle verbinden'); (FOLDER_PICK ? $('#folderPicker') : $('#picker')).click(); });
-  banner.append(p, b);
+  banner.replaceChildren(el('p', {}, text),
+    el('button', { class: 'btn primary', type: 'button', onclick: () => pick(FOLDER_PICK ? 'folder' : 'files', 'Alle verbinden') },
+      FOLDER_PICK ? 'Ordner wählen' : 'Dateien verbinden'));
+}
+
+function pick(kind, why) {                                  // muss synchron aus einem Tippen aufgerufen werden
+  pendingKey = null;
+  pickStart = now();
+  dlog('Klick: ' + why);
+  (kind === 'folder' ? $('#folderPicker') : $('#picker')).click();
+}
+
+function openAddMenu() {
+  if (!FOLDER_PICK) return pick('files', 'Dateien hinzufügen');
+  openSheet('Comics hinzufügen',
+    choice('Ordner wählen', 'Empfohlen: alle Comics im Ordner und in Unterordnern, Unterordner werden Gruppen', () => { closeSheet(); pick('folder', 'Ordner wählen'); }),
+    choice('Einzelne Dateien wählen', 'Nur ausgewählte CBZ-, CBR-, ZIP- oder PDF-Dateien', () => { closeSheet(); pick('files', 'Dateien hinzufügen'); }));
+}
+
+function renderSelbar() {
+  const bar = $('#selbar');
+  bar.hidden = !state.select;
+  if (!state.select) return;
+  const n = selected.size;
+  bar.replaceChildren(
+    el('span', { class: 'sel-count' }, n ? comicsN(n) + ' gewählt' : 'Comics antippen'),
+    el('button', { class: 'btn', type: 'button', disabled: n ? null : '', onclick: () => bulkRead(true) }, 'Gelesen'),
+    el('button', { class: 'btn', type: 'button', disabled: n ? null : '', onclick: () => bulkRead(false) }, 'Ungelesen'),
+    el('button', { class: 'btn danger', type: 'button', disabled: n ? null : '', onclick: bulkRemove }, 'Entfernen'),
+    el('button', { class: 'btn primary', type: 'button', onclick: endSelect }, 'Fertig'));
+}
+function startSelect() { state.select = true; selected.clear(); closeSheet(); render(); }
+function endSelect() { state.select = false; selected.clear(); render(); }
+async function bulkRead(read) {
+  const list = comics.filter(c => selected.has(c.key));
+  if (!list.length) return;
+  await setRead(list, read);
+  endSelect();
+}
+async function bulkRemove() {
+  const list = comics.filter(c => selected.has(c.key));
+  if (!list.length || !confirm(`${comicsN(list.length)} aus der Bibliothek entfernen?\nDie Dateien selbst bleiben unverändert.`)) return;
+  for (const c of list) { await deleteComic(c.key); handles.delete(c.key); }
+  comics = comics.filter(c => !selected.has(c.key));
+  endSelect();
+}
+
+function openViewSheet() {
+  const rebuild = () => { render(); openViewSheet(); };
+  const groupList = el('div', { class: 'chapters' }, ...Object.entries(GROUPINGS).map(([v, g]) =>
+    el('button', {
+      class: 'chapter', type: 'button', 'aria-pressed': String(state.group === v),
+      onclick: () => { state.group = v; localStorage.setItem('cr.group', v); rebuild(); },
+    }, el('span', {}, g.label), el('span', { class: 'tick' }, state.group === v ? '✓' : '')))
+    .concat(el('button', {
+      class: 'chapter', type: 'button', 'aria-pressed': String(state.group === 'none'),
+      onclick: () => { state.group = 'none'; localStorage.setItem('cr.group', 'none'); rebuild(); },
+    }, el('span', {}, 'Ohne Gruppen'), el('span', { class: 'tick' }, state.group === 'none' ? '✓' : ''))));
+  const problems = getProblems();
+  openSheet('Ansicht',
+    segRow('Sortierung', state.sort, [['recent', 'Zuletzt gelesen'], ['name', 'Name'], ['added', 'Hinzugefügt']],
+      v => { state.sort = v; localStorage.setItem('cr.sort', v); rebuild(); }),
+    el('div', { class: 'row' }, el('div', { class: 'label' }, 'Gruppierung'), groupList),
+    segRow('Kartengröße', state.size, [['s', 'Klein'], ['m', 'Mittel'], ['l', 'Groß']],
+      v => { state.size = v; localStorage.setItem('cr.size', v); rebuild(); }),
+    isGrouped() ? el('div', { class: 'row two' },
+      el('button', { class: 'btn', type: 'button', onclick: () => { for (const k of groupKeys()) collapsed.add(k); saveCollapsed(); rebuild(); } }, 'Alle zuklappen'),
+      el('button', { class: 'btn', type: 'button', onclick: () => { collapsed.clear(); saveCollapsed(); rebuild(); } }, 'Alle aufklappen')) : null,
+    choice('Comics auswählen', 'Mehrere auf einmal als gelesen markieren oder entfernen', startSelect),
+    problems.length ? choice(`Nicht lesbare Dateien (${problems.length})`, 'Anzeigen, warum sie fehlen', openProblems) : null);
+}
+const saveCollapsed = () => localStorage.setItem('cr.collapsed', JSON.stringify([...collapsed]));
+function groupKeys() {
+  return isGrouped() ? [READING_KEY, ...groupComics(visibleComics(), state.group).map(([n]) => state.group + ':' + n)] : [];
+}
+
+// Dateien, die nicht importiert werden konnten (z. B. solide RAR-Archive), bleiben dauerhaft einsehbar
+const PROBLEMS_KEY = 'cr.problems';
+function getProblems() { try { return JSON.parse(localStorage.getItem(PROBLEMS_KEY) || '[]'); } catch { return []; } }
+function setProblems(list) { localStorage.setItem(PROBLEMS_KEY, JSON.stringify(list.slice(-200))); }
+function addProblem(file, reason) {
+  setProblems([...getProblems().filter(p => p.name !== file.name), { name: file.name, size: file.size, reason, t: Date.now() }]);
+}
+function clearProblem(name) {
+  const list = getProblems();
+  if (list.some(p => p.name === name)) setProblems(list.filter(p => p.name !== name));
+}
+function openProblems() {
+  const list = getProblems();
+  openSheet('Nicht lesbare Dateien',
+    el('p', { class: 'muted small' }, 'Diese Dateien konnten nicht gelesen werden. Solide oder verschlüsselte RAR-Archive lassen sich mit dem PC-Skript tools/cbr2cbz.mjs verlustfrei in CBZ umpacken.'),
+    el('div', { class: 'chapters' }, ...list.map(p => el('div', { class: 'problem' },
+      el('strong', {}, p.name), el('span', { class: 'muted small' }, `${(p.size / 1048576).toFixed(0)} MB · ${p.reason}`)))),
+    el('button', { class: 'btn', type: 'button', onclick: () => { setProblems([]); closeSheet(); } }, 'Liste leeren'));
 }
 
 // ---------------------------------------------------------------- Import
@@ -316,6 +457,18 @@ function showProgress(text, fraction = 0) {
   box.querySelector('progress').value = fraction;
 }
 
+// Bildschirm wach halten, solange importiert wird (sonst drosselt iOS die Seite im Hintergrund)
+let wakeLock = null, importing = false;
+async function acquireWakeLock() {
+  if (!navigator.wakeLock || wakeLock) return;
+  try {
+    wakeLock = await navigator.wakeLock.request('screen');
+    wakeLock.addEventListener('release', () => { wakeLock = null; });
+    dlog('Bildschirm bleibt an (Wake Lock)');
+  } catch (e) { dlog('Wake Lock nicht möglich: ' + ((e && e.message) || e)); }
+}
+function releaseWakeLock() { if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; } }
+
 async function handleFiles(files) {
   const picked = [...files];
   const list = picked.filter(f => COMIC_RE.test(f.name) && !f.name.startsWith('._') && f.size > 0);
@@ -325,6 +478,8 @@ async function handleFiles(files) {
     return;
   }
   requestPersistence();
+  const root = ((list.find(f => f.webkitRelativePath) || {}).webkitRelativePath || '').split('/')[0];
+  if (root) localStorage.setItem('cr.folder', root);
   const folders = folderNames(list);
   const errors = [];
   const dirty = [];
@@ -341,26 +496,35 @@ async function handleFiles(files) {
   }
   await Promise.all(dirty.map(r => putComic(r).catch(() => {})));
   render();
-  for (const [i, file] of fresh.entries()) {
-    const key = fileKey(file);
-    showProgress(`Indexiere ${i + 1} von ${fresh.length}: ${file.name}`, i / fresh.length);
-    try {
-      const rec = await importFile(file);
-      const folder = folders.get(file);
-      if (folder) { rec.folder = folder; await putComic(rec); }          // leer = ohne Gruppe
-      first = first || rec;
-      if (!(i % 5)) render();                          // Bibliothek wächst sichtbar mit
-    } catch (e) {
-      handles.delete(key);
-      dlog(`Import-Fehler: ${file.name} (${(file.size / 1048576).toFixed(0)} MB): ${(e && e.name) || ''} ${(e && e.message) || e}`);
-      errors.push(`${file.name}: ${e instanceof UnsupportedComicError ? e.message : (e && e.message) || e}`);
+  if (fresh.length) { importing = true; await acquireWakeLock(); }
+  try {
+    for (const [i, file] of fresh.entries()) {
+      const key = fileKey(file);
+      showProgress(`Indexiere ${i + 1} von ${fresh.length}: ${file.name}`, i / fresh.length);
+      try {
+        const rec = await importFile(file);
+        const folder = folders.get(file);
+        if (folder) { rec.folder = folder; await putComic(rec); }          // leer = ohne Gruppe
+        clearProblem(file.name);
+        first = first || rec;
+        if (!(i % 5)) render();                          // Bibliothek wächst sichtbar mit
+      } catch (e) {
+        handles.delete(key);
+        const reason = e instanceof UnsupportedComicError ? e.message : (e && e.message) || String(e);
+        dlog(`Import-Fehler: ${file.name} (${(file.size / 1048576).toFixed(0)} MB): ${(e && e.name) || ''} ${reason}`);
+        errors.push(`${file.name}: ${reason}`);
+        addProblem(file, reason);
+      }
     }
+  } finally {
+    importing = false;
+    releaseWakeLock();
   }
   hideToast();
   showProgress(null);
   render();
   if (fresh.length) dlog(`Import fertig: ${fresh.length} neu, ${errors.length} Fehler`);
-  if (errors.length) toast(errors.slice(0, 4).join('\n') + (errors.length > 4 ? `\n… und ${errors.length - 4} weitere` : ''), { error: true });
+  if (errors.length) toast(`${comicsN(errors.length)} nicht lesbar (Details unter „Ansicht“). ${errors[0]}`, { error: true });
   else if (list.length > 1) toast(`${list.length} Comics verbunden${fresh.length ? `, ${fresh.length} neu indexiert` : ''}.`);
   const wanted = pendingKey && comics.find(c => c.key === pendingKey);
   if (wanted && handles.has(wanted.key)) { pendingKey = null; return startReading(wanted); }
@@ -385,7 +549,8 @@ function openFromLibrary(key) {
     pendingKey = key;
     pickStart = now();
     if (FOLDER_PICK) {                  // ein Ordner verbindet gleich alle Comics, nicht nur dieses
-      toast('Bitte den Comic-Ordner wählen, dann sind alle verbunden.');
+      const folder = localStorage.getItem('cr.folder');
+      toast(folder ? `Bitte den Ordner „${folder}“ wählen, dann sind alle verbunden.` : 'Bitte den Comic-Ordner wählen, dann sind alle verbunden.');
       $('#folderPicker').click();
     } else {
       toast(`Bitte „${rec.name}“ auswählen.`);
@@ -411,6 +576,7 @@ async function startReading(rec) {
   }
   hideToast();
   active = rec;
+  libScroll = window.scrollY;
   history.pushState({ reader: true }, '');
   $('#library').hidden = true;
   const start = rec.page >= rec.pages - 1 ? 0 : rec.page;      // fertig gelesen: von vorn
@@ -436,20 +602,24 @@ function afterClose() {
   active = null;
   $('#library').hidden = false;
   render();
+  window.scrollTo(0, libScroll);                      // dort weitermachen, wo man in der Bibliothek war
   if (history.state && history.state.reader) history.back();
 }
 
 const reader = new Reader($('#reader'), { onPage, onClose: afterClose });
 addEventListener('popstate', () => { if (!$('#reader').hidden) reader.close(); });
 addEventListener('pagehide', flushProgress);
-document.addEventListener('visibilitychange', () => { dlog('Sichtbarkeit: ' + document.visibilityState); if (document.hidden) flushProgress(); });
+document.addEventListener('visibilitychange', () => {
+  dlog('Sichtbarkeit: ' + document.visibilityState);
+  if (document.hidden) flushProgress();
+  else if (importing) acquireWakeLock();              // Wake Lock wird beim Verlassen der App freigegeben
+});
 addEventListener('error', e => dlog('Fehler: ' + e.message));
 addEventListener('unhandledrejection', e => dlog('Promise-Fehler: ' + ((e.reason && e.reason.message) || e.reason)));
 
 // ---------------------------------------------------------------- Start
-$('#add').addEventListener('click', () => { pendingKey = null; pickStart = now(); dlog('Klick: Dateien hinzufügen'); $('#picker').click(); });
-$('#addFolder').hidden = !FOLDER_PICK;
-$('#addFolder').addEventListener('click', () => { pendingKey = null; pickStart = now(); dlog('Klick: Ordner wählen'); $('#folderPicker').click(); });
+$('#addBtn').addEventListener('click', openAddMenu);
+$('#viewBtn').addEventListener('click', openViewSheet);
 for (const id of ['#picker', '#folderPicker']) {
   $(id).addEventListener('change', e => {
     const files = e.target.files;
@@ -458,11 +628,7 @@ for (const id of ['#picker', '#folderPicker']) {
     handleFiles(files).catch(err => toast(String((err && err.message) || err), { error: true })).finally(() => { e.target.value = ''; });
   });
 }
-$('#group').value = state.group;
-$('#group').addEventListener('change', e => { state.group = e.target.value; localStorage.setItem('cr.group', state.group); render(); });
 $('#search').addEventListener('input', e => { state.query = e.target.value; render(); });
-$('#sort').value = state.sort;
-$('#sort').addEventListener('change', e => { state.sort = e.target.value; localStorage.setItem('cr.sort', state.sort); render(); });
 
 comics = await allComics();
 render();

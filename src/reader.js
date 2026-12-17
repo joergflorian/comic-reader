@@ -3,22 +3,12 @@
 // Speicher: Es werden nur wenige Seiten gleichzeitig dekodiert gehalten (Safari auf dem iPad hat ein enges Limit).
 
 import { dlog, now, ms } from './debug.js';
+import { el } from './dom.js';
 
 const SETTINGS_KEY = 'cr.settings';
 const DEFAULTS = { spread: 'auto', rtl: false, fit: 'page' };
 const MAX_ZOOM = 8;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-
-function el(tag, attrs = {}, ...children) {
-  const node = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (k === 'class') node.className = v;
-    else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
-    else node.setAttribute(k, v);
-  }
-  node.append(...children);
-  return node;
-}
 
 export class Reader {
   /**
@@ -221,7 +211,7 @@ export class Reader {
   }
 
   // ------------------------------------------------------------------ Anzeigen
-  async show(p, { single = false } = {}) {
+  async show(p, { single = false, atEnd = false } = {}) {
     if (!this.comic) return;
     const total = this.comic.pageCount;
     p = clamp(p, 0, total - 1);
@@ -241,6 +231,7 @@ export class Reader {
       this.page = p;
       this.zoom = 1; this.tx = 0; this.ty = 0;
       this.layout();
+      if (atEnd) this.jumpToEnd();
       this.updateChrome();
       this.hooks.onPage && this.hooks.onPage(p, total);
       this.trim(p);
@@ -297,6 +288,60 @@ export class Reader {
     this.apply();
   }
 
+  /** Ist der Inhalt in einer Richtung größer als die Bühne (Zoom oder Anpassung "Breite")? */
+  scrollable() {
+    const s = this.baseScale * this.zoom;
+    return { x: this.cw * s > this.stage.clientWidth + 1, y: this.ch * s > this.stage.clientHeight + 1 };
+  }
+
+  /** Verschiebt mit Animation (nur für Tipp-Schritte, nicht beim Ziehen). */
+  animateTo(tx, ty) {
+    this.tx = tx; this.ty = ty;
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!reduce) {
+      this.content.style.transition = 'transform .22s ease';
+      clearTimeout(this.animTimer);
+      this.animTimer = setTimeout(() => { this.content.style.transition = ''; }, 260);
+    }
+    this.apply();
+  }
+
+  /**
+   * Tippen an den Rand bei vergrößerter Seite oder Breiten-Anpassung: zuerst in die Richtung weiterschieben
+   * (Z-Reihenfolge: erst quer, dann eine Zeile weiter), erst am Ende der Seite wird umgeblättert.
+   * @returns {boolean} true, wenn verschoben wurde
+   */
+  scrollStep(visual) {
+    const sc = this.scrollable();
+    if (!sc.x && !sc.y) return false;
+    const SW = this.stage.clientWidth, SH = this.stage.clientHeight;
+    const k = this.baseScale * this.zoom;
+    const minX = Math.min(0, SW - this.cw * k), minY = Math.min(0, SH - this.ch * k);
+    const rtl = this.settings.rtl;
+    const forward = (visual === 'right') !== rtl;
+    const eps = 2;
+    let { tx, ty } = this;
+    if (sc.x) {
+      const dir = visual === 'right' ? -1 : 1;                 // Inhalt wandert entgegen der Blickrichtung
+      if (dir < 0 ? tx > minX + eps : tx < -eps) return this.animateTo(clamp(tx + dir * 0.8 * SW, minX, 0), ty), true;
+    }
+    if (sc.y && (forward ? ty > minY + eps : ty < -eps)) {
+      ty = clamp(ty + (forward ? -0.85 : 0.85) * SH, minY, 0);
+      if (sc.x) tx = (forward !== rtl) ? 0 : minX;             // neue Zeile beginnt auf der Leseseite
+      return this.animateTo(tx, ty), true;
+    }
+    return false;
+  }
+
+  /** Nach dem Zurückblättern ans Ende der vorherigen Seite springen (bei Breiten-Anpassung/Zoom). */
+  jumpToEnd() {
+    const sc = this.scrollable();
+    const SW = this.stage.clientWidth, SH = this.stage.clientHeight, k = this.baseScale * this.zoom;
+    if (sc.y) this.ty = Math.min(0, SH - this.ch * k);
+    if (sc.x) this.tx = this.settings.rtl ? 0 : Math.min(0, SW - this.cw * k);
+    this.apply();
+  }
+
   updateChrome() {
     const n = this.comic.pageCount;
     const first = this.page + 1;
@@ -329,9 +374,9 @@ export class Reader {
         const [a, b] = await Promise.all([this.image(t - 1, true), this.image(t, true)]);
         if (t - 1 >= 1 && a.naturalWidth <= a.naturalHeight && b.naturalWidth <= b.naturalHeight) return this.show(t - 1);
       } catch { /* dann einzeln */ }
-      return this.show(t, { single: true });
+      return this.show(t, { single: true, atEnd: true });
     }
-    this.show(t, { single: true });
+    this.show(t, { single: true, atEnd: true });
   }
 
   /** Visuelle Richtung -> Seitenrichtung (bei Manga vertauscht). */
@@ -425,7 +470,8 @@ export class Reader {
     }
     const dx = p.x - g.x0, dy = p.y - g.y0;
     if (!g.moved && Math.hypot(dx, dy) > 8) g.moved = true;
-    if (g.moved && this.zoom > 1.02 && !g.pinched) {
+    const sc = this.scrollable();
+    if (g.moved && (sc.x || sc.y) && !g.pinched) {
       this.tx = g.tx0 + dx;
       this.ty = g.ty0 + dy;
       this.apply();
@@ -444,7 +490,7 @@ export class Reader {
     const dt = performance.now() - g.t0;
     const dx = p.x - g.x0, dy = p.y - g.y0;
     if (!g.moved && dt < 500) return this.onTap(p);
-    if (g.moved && !g.pinched && this.zoom <= 1.02 && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+    if (g.moved && !g.pinched && !this.scrollable().x && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) {
       this.turn(dx < 0 ? 'right' : 'left');      // Wischen nach links = vorwärts (bei Manga umgekehrt)
     }
   }
@@ -452,8 +498,8 @@ export class Reader {
   onTap(p) {
     if (!this.sheet.hidden) return;
     const SW = this.stage.clientWidth;
-    if (p.x < SW * 0.3) { this.setBars(false); return this.turn('left'); }
-    if (p.x > SW * 0.7) { this.setBars(false); return this.turn('right'); }
+    if (p.x < SW * 0.3) { this.setBars(false); return this.scrollStep('left') || this.turn('left'); }
+    if (p.x > SW * 0.7) { this.setBars(false); return this.scrollStep('right') || this.turn('right'); }
     const now = performance.now();
     if (this.lastTap && now - this.lastTap.t < 300 && Math.hypot(p.x - this.lastTap.x, p.y - this.lastTap.y) < 40) {
       clearTimeout(this.tapTimer);
@@ -472,7 +518,7 @@ export class Reader {
     if (e.ctrlKey || e.metaKey) {
       const p = this.pos(e);
       this.zoomAt(this.zoom * Math.exp(-e.deltaY * 0.01), p.x, p.y);
-    } else if (this.zoom > 1.02) {
+    } else if (this.scrollable().x || this.scrollable().y) {
       this.tx -= e.deltaX; this.ty -= e.deltaY; this.apply();
     } else if (!this.wheelLock && Math.abs(e.deltaY) > 4) {
       this.wheelLock = true; setTimeout(() => { this.wheelLock = false; }, 250);

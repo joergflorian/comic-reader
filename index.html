@@ -20,41 +20,29 @@
   <header class="lib-head">
     <h1>Comics</h1>
     <input id="search" type="search" placeholder="Suchen" aria-label="Comics durchsuchen" autocomplete="off">
-    <label class="sort"><span class="sr">Sortierung</span>
-      <select id="sort">
-        <option value="recent">Zuletzt gelesen</option>
-        <option value="name">Name</option>
-        <option value="added">Zuletzt hinzugefügt</option>
-      </select>
-    </label>
-    <label class="sort"><span class="sr">Gruppierung</span>
-      <select id="group">
-        <option value="series">Nach Serie</option>
-        <option value="folder">Nach Ordner</option>
-        <option value="status">Nach Lesestatus</option>
-        <option value="format">Nach Format</option>
-        <option value="letter">Nach Anfangsbuchstabe</option>
-        <option value="none">Ohne Gruppen</option>
-      </select>
-    </label>
-    <button id="addFolder" class="btn primary" type="button" hidden>Ordner wählen</button>
-    <button id="add" class="btn" type="button">Dateien hinzufügen</button>
+    <button id="viewBtn" class="btn" type="button">Ansicht</button>
+    <button id="addBtn" class="btn primary" type="button">+ Hinzufügen</button>
   </header>
+
+  <div id="filters" class="seg filters" role="group" aria-label="Filter" hidden></div>
 
   <div id="progress" class="progress-bar" role="status" aria-live="polite" hidden>
     <div class="progress-text"></div>
     <progress max="1" value="0"></progress>
   </div>
   <div id="banner" class="banner" hidden></div>
-  <div id="grid" class="grid"></div>
-  <p id="version" class="version"></p>
+  <div id="grid" class="groups"></div>
 
   <div id="empty" class="empty" hidden>
     <h2>Noch keine Comics</h2>
-    <p>Tippe auf „Ordner wählen“ und wähle deinen Comic-Ordner in der Dateien-App, auch aus iCloud Drive. Die App indexiert alles darin, Unterordner werden zu Gruppen.</p>
-    <p class="muted">Die Dateien werden nicht kopiert. Die App liest nur die Seiten, die du gerade ansiehst. Nach einem Neustart tippst du einmal auf „Alle verbinden“ und wählst denselben Ordner erneut, denn Safari darf sich den Zugriff auf iCloud nicht dauerhaft merken.</p>
+    <p>Tippe auf „+ Hinzufügen“ und wähle deinen Comic-Ordner in der Dateien-App, auch aus iCloud Drive. Die App indexiert alles darin, Unterordner werden zu Gruppen.</p>
+    <p class="muted">Die Dateien werden nicht kopiert. Die App liest nur die Seiten, die du gerade ansiehst. Nach einem Neustart wählst du den Ordner einmal erneut, denn Safari darf sich den Zugriff auf iCloud nicht dauerhaft merken.</p>
   </div>
+  <p id="version" class="version"></p>
 </section>
+
+<div id="selbar" class="selbar" hidden></div>
+<div id="libSheet" class="sheet lib-sheet" hidden><div class="sheet-body"></div></div>
 
 <section id="reader" hidden></section>
 
