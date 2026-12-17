@@ -14,7 +14,7 @@ import { el } from './dom.js';
 import { icon } from './icons.js';
 import { BACKUP_NAME, BACKUP_RE, buildBackup, fingerprint, parseBackup, mergeBackup } from './backup.js';
 
-const BUILD = '25 (17.12.2026)';
+const BUILD = '26 (17.12.2026)';
 const $ = sel => document.querySelector(sel);
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 

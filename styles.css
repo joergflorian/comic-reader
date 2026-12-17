@@ -202,7 +202,7 @@ button, select, input { font: inherit; color: inherit; }
   background: rgba(16, 17, 20, .94); transition: opacity .15s ease, transform .15s ease;
 }
 .bar.top { top: 0; padding-top: calc(8px + var(--safe-t)); }
-.bar.bottom { bottom: 0; padding-bottom: calc(8px + var(--safe-b)); }
+.bar.bottom { bottom: 0; padding-bottom: calc(max(var(--safe-b), 12px) + 22px); }   /* Abstand zur Home-Leiste des iPad: Tippen ganz unten löst sonst Systemgesten aus */
 .bars-hidden .bar { opacity: 0; pointer-events: none; }
 .bars-hidden .bar.top { transform: translateY(-8px); }
 .bars-hidden .bar.bottom { transform: translateY(8px); }
@@ -320,7 +320,7 @@ button, select, input { font: inherit; color: inherit; }
 /* Auswahlmodus */
 .selbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
-  padding: 10px calc(16px + var(--safe-r)) calc(10px + var(--safe-b)) calc(16px + var(--safe-l));
+  padding: 10px calc(16px + var(--safe-r)) calc(max(var(--safe-b), 12px) + 14px) calc(16px + var(--safe-l));
   background: rgba(26, 28, 33, .97); border-top: 1px solid var(--line);
 }
 .selbar .sel-count { flex: 1 1 140px; }
