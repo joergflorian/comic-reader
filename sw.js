@@ -1,9 +1,9 @@
 // Service Worker: legt die App (nicht die Comics!) für den Offline-Start ab.
-// Strategie: aus dem Cache liefern und im Hintergrund aktualisieren; neue Version ab dem nächsten Start.
-const CACHE = 'comicreader-v1';
+// Strategie: App-Code zuerst aus dem Netz (max. 3 s, sonst Cache), damit Updates sofort ankommen; Bibliotheken und Icons aus dem Cache.
+const CACHE = 'comicreader-v2';
 const ASSETS = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
-  'src/app.js', 'src/reader.js', 'src/archive.js', 'src/rar5.js', 'src/db.js',
+  'src/app.js', 'src/reader.js', 'src/archive.js', 'src/rar5.js', 'src/db.js', 'src/debug.js',
   'vendor/zip.min.js', 'vendor/libarchive.js', 'vendor/worker-bundle.js', 'vendor/libarchive.wasm',
   'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
@@ -21,15 +21,19 @@ self.addEventListener('activate', e => {
 
 self.addEventListener('fetch', e => {
   const req = e.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  const url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== location.origin) return;
+  const stable = /\/(vendor|icons)\//.test(url.pathname);
   e.respondWith(
     caches.open(CACHE).then(async cache => {
       const cached = await cache.match(req, { ignoreSearch: true });
-      const network = fetch(req).then(res => {
+      if (stable && cached) return cached;
+      const net = fetch(req, { cache: 'no-cache' }).then(res => {
         if (res.ok) cache.put(req, res.clone());
         return res;
-      }).catch(() => null);
-      if (cached) { e.waitUntil(network); return cached; }
-      return (await network) || (req.mode === 'navigate' ? cache.match('index.html') : Response.error());
+      });
+      if (!cached) return net.catch(() => (req.mode === 'navigate' ? cache.match('index.html') : Response.error()));
+      const timeout = new Promise((_, rej) => setTimeout(rej, 3000));
+      return Promise.race([net, timeout]).catch(() => cached);
     }));
 });

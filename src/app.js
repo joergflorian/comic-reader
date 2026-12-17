@@ -17,10 +17,16 @@ let comics = [];               // Datensätze aus der DB
 let pendingKey = null;         // Comic, für den gerade die Datei gewählt wird
 let coverUrls = [];
 let saveTimer = null;
+let pickStart = 0;             // nur für die Zeitmessung im Debug-Log
 let active = null;             // Datensatz des geöffneten Comics
+
+const COMIC_RE = /\.(cbz|cbr|zip|rar|pdf)$/i;
+const FOLDER_PICK = 'webkitdirectory' in HTMLInputElement.prototype;   // Safari ab iOS 18.4
+const collapsed = new Set(JSON.parse(localStorage.getItem('cr.collapsed') || '[]'));
 
 const state = {
   sort: localStorage.getItem('cr.sort') || 'recent',
+  group: localStorage.getItem('cr.group') || 'folder',
   query: '',
 };
 
@@ -75,13 +81,56 @@ function visibleComics() {
   return list.sort(by);
 }
 
+function groupHeader(name, count, key) {
+  const h = document.createElement('button');
+  h.type = 'button';
+  h.className = 'group-title';
+  h.setAttribute('aria-expanded', String(!collapsed.has(key)));
+  h.innerHTML = '<span class="chev" aria-hidden="true">▾</span><span class="name"></span><span class="count"></span>';
+  h.querySelector('.name').textContent = name;
+  h.querySelector('.count').textContent = count;
+  h.addEventListener('click', () => {
+    if (collapsed.has(key)) collapsed.delete(key); else collapsed.add(key);
+    localStorage.setItem('cr.collapsed', JSON.stringify([...collapsed]));
+    render();
+  });
+  return h;
+}
+
 function render() {
   for (const u of coverUrls) URL.revokeObjectURL(u);
   coverUrls = [];
   const grid = $('#grid');
   const list = visibleComics();
-  grid.replaceChildren(...list.map(card));
+  const grouped = state.group === 'folder' && comics.some(c => c.folder);
+  if (!grouped) {
+    grid.replaceChildren(...list.map(card));
+  } else {
+    const nodes = [];
+    if (!state.query.trim()) {
+      const reading = comics.filter(c => c.lastRead && c.page < c.pages - 1)
+        .sort((a, b) => b.lastRead - a.lastRead).slice(0, 8);
+      if (reading.length) {
+        nodes.push(groupHeader('Weiterlesen', reading.length, '\u0000reading'));
+        if (!collapsed.has('\u0000reading')) nodes.push(...reading.map(card));
+      }
+    }
+    const groups = new Map();
+    for (const c of list) {
+      const g = c.folder || 'Ohne Ordner';
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push(c);
+    }
+    const names = [...groups.keys()].sort((a, b) =>
+      (a === 'Ohne Ordner') - (b === 'Ohne Ordner') || collator.compare(a, b));
+    for (const g of names) {
+      nodes.push(groupHeader(g, groups.get(g).length, g));
+      if (!collapsed.has(g)) nodes.push(...groups.get(g).map(card));
+    }
+    grid.replaceChildren(...nodes);
+  }
   $('#empty').hidden = comics.length > 0;
+  $('#group').closest('label').hidden = !comics.some(c => c.folder);
   renderBanner();
 }
 
@@ -147,14 +196,16 @@ function renderBanner() {
   banner.hidden = false;
   banner.replaceChildren();
   const p = document.createElement('p');
-  p.textContent = unlinked === comics.length
-    ? 'Nach einem Neustart müssen die Dateien neu ausgewählt werden. Du kannst alle auf einmal verbinden.'
-    : `${unlinked} Comics sind noch nicht mit ihrer Datei verbunden.`;
+  p.textContent = FOLDER_PICK
+    ? (unlinked === comics.length
+        ? 'Zum Lesen den Comic-Ordner einmal wählen. Alle Comics darin werden sofort verbunden, ohne etwas zu kopieren.'
+        : `${unlinked} Comics sind noch nicht verbunden. Wähle den Ordner erneut.`)
+    : `${unlinked} Comics sind noch nicht mit ihrer Datei verbunden. Wähle die Dateien aus.`;
   const b = document.createElement('button');
   b.className = 'btn primary';
   b.type = 'button';
-  b.textContent = 'Dateien verbinden';
-  b.addEventListener('click', () => { pendingKey = null; $('#picker').click(); });
+  b.textContent = FOLDER_PICK ? 'Alle verbinden' : 'Dateien verbinden';
+  b.addEventListener('click', () => { pendingKey = null; pickStart = now(); (FOLDER_PICK ? $('#folderPicker') : $('#picker')).click(); });
   banner.append(p, b);
 }
 
@@ -182,34 +233,65 @@ async function importFile(file) {
   }
 }
 
+// Ordnername aus webkitRelativePath: Gibt es Unterordner, ist der gewählte Ordner nur die Wurzel und fällt weg.
+function folderNames(list) {
+  const rel = f => (f.webkitRelativePath || '').split('/');
+  const hasSub = list.some(f => rel(f).length > 2);
+  return new Map(list.map(f => {
+    const parts = rel(f);
+    if (parts.length < 2) return [f, ''];
+    const dirs = parts.slice(0, -1);
+    return [f, (hasSub && dirs.length > 1 ? dirs.slice(1) : dirs).join(' › ')];
+  }));
+}
+
 async function handleFiles(files) {
-  const list = [...files];
-  if (!list.length) return;
+  const picked = [...files];
+  const list = picked.filter(f => COMIC_RE.test(f.name) && !f.name.startsWith('._') && f.size > 0);
+  dlog(`Auswahl: ${picked.length} Dateien, ${list.length} Comics, ${pickStart ? ms(pickStart) : '?'} nach dem Tippen`);
+  if (!list.length) {
+    if (picked.length) toast('Keine Comics gefunden (CBZ, CBR, ZIP oder PDF).', { error: true });
+    return;
+  }
   requestPersistence();
+  const folders = folderNames(list);
   const errors = [];
+  const dirty = [];
+  const fresh = [];
   let first = null;
-  for (const [i, file] of list.entries()) {
+  for (const file of list) {
     const key = fileKey(file);
-    handles.set(key, file);
-    let rec = comics.find(c => c.key === key);
-    if (!rec) {
-      toast(`Lese ${file.name} (${i + 1}/${list.length}) …`, { sticky: true });
-      try {
-        rec = await importFile(file);
-      } catch (e) {
-        handles.delete(key);
-        errors.push(`${file.name}: ${e instanceof UnsupportedComicError ? e.message : (e && e.message) || e}`);
-        continue;
-      }
-    }
+    handles.set(key, file);                            // Verbinden kostet nichts: nur merken, nicht lesen
+    const rec = comics.find(c => c.key === key);
+    if (!rec) { fresh.push(file); continue; }
+    const folder = folders.get(file);
+    if (folder && rec.folder !== folder) { rec.folder = folder; dirty.push(rec); }
     first = first || rec;
+  }
+  await Promise.all(dirty.map(r => putComic(r).catch(() => {})));
+  render();
+  for (const [i, file] of fresh.entries()) {
+    const key = fileKey(file);
+    toast(`Indexiere ${i + 1} von ${fresh.length}: ${file.name}`, { sticky: true });
+    try {
+      const rec = await importFile(file);
+      const folder = folders.get(file);
+      if (folder) { rec.folder = folder; await putComic(rec); }
+      first = first || rec;
+      if (!(i % 5)) render();                          // Bibliothek wächst sichtbar mit
+    } catch (e) {
+      handles.delete(key);
+      errors.push(`${file.name}: ${e instanceof UnsupportedComicError ? e.message : (e && e.message) || e}`);
+    }
   }
   hideToast();
   render();
-  if (errors.length) toast(errors.join('\n'), { error: true });
+  if (fresh.length) dlog(`Import fertig: ${fresh.length} neu, ${errors.length} Fehler`);
+  if (errors.length) toast(errors.slice(0, 4).join('\n') + (errors.length > 4 ? `\n… und ${errors.length - 4} weitere` : ''), { error: true });
+  else if (list.length > 1) toast(`${list.length} Comics verbunden${fresh.length ? `, ${fresh.length} neu indexiert` : ''}.`);
   const wanted = pendingKey && comics.find(c => c.key === pendingKey);
   if (wanted && handles.has(wanted.key)) { pendingKey = null; return startReading(wanted); }
-  if (wanted) { toast('Das war nicht die passende Datei. Bitte die Datei mit dem gleichen Namen wählen.', { error: true }); return; }
+  if (wanted && list.length === 1) { toast('Das war nicht die passende Datei. Bitte die Datei mit dem gleichen Namen wählen.', { error: true }); return; }
   pendingKey = null;
   if (list.length === 1 && first && !errors.length) startReading(first);
 }
@@ -228,8 +310,14 @@ function openFromLibrary(key) {
   if (!rec) return;
   if (!handles.has(key)) {              // muss synchron im Tippen passieren, sonst blockt iOS den Dateidialog
     pendingKey = key;
-    toast(`Bitte „${rec.name}“ auswählen.`);
-    $('#picker').click();
+    pickStart = now();
+    if (FOLDER_PICK) {                  // ein Ordner verbindet gleich alle Comics, nicht nur dieses
+      toast('Bitte den Comic-Ordner wählen, dann sind alle verbunden.');
+      $('#folderPicker').click();
+    } else {
+      toast(`Bitte „${rec.name}“ auswählen.`);
+      $('#picker').click();
+    }
     return;
   }
   startReading(rec);
@@ -283,11 +371,17 @@ addEventListener('pagehide', flushProgress);
 document.addEventListener('visibilitychange', () => { if (document.hidden) flushProgress(); });
 
 // ---------------------------------------------------------------- Start
-$('#add').addEventListener('click', () => { pendingKey = null; $('#picker').click(); });
-$('#picker').addEventListener('change', e => {
-  const files = e.target.files;
-  handleFiles(files).finally(() => { e.target.value = ''; });
-});
+$('#add').addEventListener('click', () => { pendingKey = null; pickStart = now(); $('#picker').click(); });
+$('#addFolder').hidden = !FOLDER_PICK;
+$('#addFolder').addEventListener('click', () => { pendingKey = null; pickStart = now(); $('#folderPicker').click(); });
+for (const id of ['#picker', '#folderPicker']) {
+  $(id).addEventListener('change', e => {
+    const files = e.target.files;
+    handleFiles(files).catch(err => toast(String((err && err.message) || err), { error: true })).finally(() => { e.target.value = ''; });
+  });
+}
+$('#group').value = state.group;
+$('#group').addEventListener('change', e => { state.group = e.target.value; localStorage.setItem('cr.group', state.group); render(); });
 $('#search').addEventListener('input', e => { state.query = e.target.value; render(); });
 $('#sort').value = state.sort;
 $('#sort').addEventListener('change', e => { state.sort = e.target.value; localStorage.setItem('cr.sort', state.sort); render(); });
