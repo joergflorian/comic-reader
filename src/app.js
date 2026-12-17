@@ -9,6 +9,7 @@ import { allComics, putComic, deleteComic, fileKey, requestPersistence } from '.
 import { Reader } from './reader.js';
 import { dlog, now, ms } from './debug.js';
 
+const BUILD = '3 (17.12.2026)';
 const $ = sel => document.querySelector(sel);
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -368,6 +369,7 @@ function flushProgress() {
 }
 
 function afterClose() {
+  dispatchEvent(new Event('cr-reader-closed'));
   flushProgress();
   active = null;
   $('#library').hidden = false;
@@ -402,10 +404,23 @@ $('#sort').addEventListener('change', e => { state.sort = e.target.value; localS
 
 comics = await allComics();
 render();
+$('#version').textContent = 'Version ' + BUILD;
 
 // Offline-Fähigkeit: nur über HTTPS (oder mit ?sw=1 lokal), damit lokale Entwicklung nicht gecacht wird
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || new URLSearchParams(location.search).has('sw'))) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloadWanted = false;
+  // Neue App-Version erkannt: neu laden, sobald man nicht gerade liest
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController) return;
+    if ($('#reader').hidden) location.reload(); else reloadWanted = true;
+  });
+  addEventListener('cr-reader-closed', () => { if (reloadWanted) location.reload(); });
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    // Die Home-Bildschirm-App wird beim Öffnen oft nur "aufgeweckt": deshalb bei jedem Sichtbarwerden nach Updates fragen
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+    reg.update().catch(() => {});
+  }).catch(() => {});
 }
 
 if (navigator.standalone === false && !localStorage.getItem('cr.hint')) {

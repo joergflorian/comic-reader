@@ -1,6 +1,6 @@
 // Service Worker: legt die App (nicht die Comics!) für den Offline-Start ab.
 // Strategie: App-Code zuerst aus dem Netz (max. 3 s, sonst Cache), damit Updates sofort ankommen; Bibliotheken und Icons aus dem Cache.
-const CACHE = 'comicreader-v2';
+const CACHE = 'comicreader-v3';
 const ASSETS = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'src/app.js', 'src/reader.js', 'src/archive.js', 'src/rar5.js', 'src/db.js', 'src/debug.js',
