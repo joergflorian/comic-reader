@@ -124,7 +124,6 @@ export class Reader {
     this.slider = el('input', { type: 'range', min: '1', max: '1', value: '1', 'aria-label': 'Seite' });
     this.posEl = el('button', { class: 'pos', type: 'button', 'aria-label': 'Zu Seite springen', onclick: () => this.startJump() });
     this.scrub = el('div', { class: 'scrub', hidden: '' });
-    this.endCard = el('div', { class: 'endcard', hidden: '' });
     this.nextTab = el('div', { class: 'next-tab', hidden: '' });   // nächster Band am Rand der letzten Seite
     this.barRow = el('div', { class: 'bar-row' }, this.slider, this.posEl);
 
@@ -157,7 +156,7 @@ export class Reader {
     this.sheetBody = el('div', { class: 'sheet-body pop', role: 'listbox', 'aria-label': 'Kapitel' });
     this.sheet.append(this.sheetBody);
 
-    r.append(this.stage, this.spinner, this.message, this.scrub, this.endCard, this.nextTab, this.topBar, this.bottomBar, this.sheet, this.help);
+    r.append(this.stage, this.spinner, this.message, this.scrub, this.nextTab, this.topBar, this.bottomBar, this.sheet, this.help);
   }
 
   /** Doppelseite und Ränder gelten überall, Richtung und Anpassung pro Serie. */
@@ -671,45 +670,35 @@ export class Reader {
     this.flashTimer = setTimeout(() => { this.message.hidden = true; }, 1200);
   }
 
-  /** Am Ende des Bandes: Hinweis mit "Weiter mit nächstem Band" (falls die App einen kennt). */
+  /** Am Ende des Bandes: kein Dialog in der Mitte, nur die Randkarte kurz hervorheben (sie steht auf der letzten Seite ohnehin da). */
   showEnd() {
-    const info = this.hooks.onEnd ? this.hooks.onEnd() : null;
-    if (info && info.linked && !this.nextTab.hidden) {              // der nächste Band liegt schon am Rand bereit: nur darauf aufmerksam machen
-      this.nextTab.classList.remove('pulse'); void this.nextTab.offsetWidth; this.nextTab.classList.add('pulse');
-      return;
-    }
-    const buttons = [];
-    if (info && info.linked) {
-      buttons.push(el('button', { class: 'btn primary', type: 'button', onclick: () => { this.hideEnd(); this.hooks.onNext && this.hooks.onNext(); } }, `Weiter: ${info.title}`));
-    }
-    buttons.push(el('button', { class: 'btn', type: 'button', onclick: () => this.close() }, 'Zur Bibliothek'));
-    this.endCard.replaceChildren(...[
-      el('strong', {}, 'Ende erreicht'),
-      info && !info.linked ? el('span', { class: 'muted' }, `Nächster Band „${info.title}“ ist nicht verbunden.`) : null,
-      el('div', { class: 'endcard-actions' }, ...buttons),
-    ].filter(Boolean));
-    this.endCard.hidden = false;
-    this.setBars(false);
+    if (this.nextTab.hidden) this.updateNext();
+    this.nextTab.classList.remove('pulse'); void this.nextTab.offsetWidth; this.nextTab.classList.add('pulse');
   }
 
-  hideEnd() { this.endCard.hidden = true; this.nextTab.hidden = true; }
+  hideEnd() { this.nextTab.hidden = true; }
 
-  /** Auf der letzten Seite: Cover des nächsten Bandes am Rand (bei Manga links), Antippen öffnet ihn. */
+  /** Auf der letzten Seite: Randkarte (bei Manga links) mit dem nächsten Band (Cover, Kurztitel) und dem Knopf "Bibliothek". Ohne nächsten Band nur der Knopf. */
   updateNext() {
     const t = this.nextTab;
     const last = this.comic && this.current && this.page + this.current.pages.length >= this.comic.pageCount;
-    const info = last && this.hooks.onEnd ? this.hooks.onEnd() : null;
-    if (!info) { t.hidden = true; return; }
-    t.className = 'next-tab' + (this.settings.rtl ? ' left' : '') + (info.linked ? '' : ' offline');
+    if (!last) { t.hidden = true; return; }
+    const info = this.hooks.onEnd ? this.hooks.onEnd() : null;
+    t.className = 'next-tab' + (this.settings.rtl ? ' left' : '') + (info ? (info.linked ? '' : ' offline') : ' only-lib');
+    const lib = el('button', { class: 'nt-lib', type: 'button', onclick: () => this.close() }, icon('chevron-left'), 'Bibliothek');
+    if (!info) { t.replaceChildren(el('span', { class: 'nt-hint nt-end' }, 'Ende'), lib); t.hidden = false; return; }
     const card = el('button', {
       class: 'nt-card', type: 'button',
       'aria-label': info.linked ? `Weiter mit ${info.title}` : `Nächster Band ${info.title} ist nicht verbunden`,
-      onclick: () => { if (info.linked) { this.hideEnd(); this.hooks.onNext && this.hooks.onNext(); } else this.showEnd(); },
+      onclick: () => {
+        if (info.linked) { this.hideEnd(); this.hooks.onNext && this.hooks.onNext(); }
+        else this.flash('Der nächste Band ist nicht verbunden. In der Bibliothek den Ordner verbinden.');
+      },
     },
     info.cover ? el('img', { src: info.cover, alt: '' }) : el('span', { class: 'nt-ph', 'aria-hidden': 'true' }),
     el('span', { class: 'nt-title' }, info.short || info.title),
     el('span', { class: 'nt-hint' }, info.linked ? 'Weiter ›' : 'nicht verbunden'));
-    t.replaceChildren(card, el('button', { class: 'nt-lib', type: 'button', onclick: () => this.close() }, icon('chevron-left'), 'Bibliothek'));
+    t.replaceChildren(card, lib);
     t.hidden = false;
   }
 
