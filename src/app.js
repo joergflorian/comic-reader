@@ -10,8 +10,9 @@ import { Reader } from './reader.js';
 import { dlog, now, ms } from './debug.js';
 import { seriesOf } from './series.js';
 import { el } from './dom.js';
+import { icon } from './icons.js';
 
-const BUILD = '13 (17.12.2026)';
+const BUILD = '14 (17.12.2026)';
 const $ = sel => document.querySelector(sel);
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -233,6 +234,7 @@ function render() {
   }
   $('#empty').hidden = comics.length > 0;
   renderFilters();
+  renderHeader();
   renderBanner();
   renderSelbar();
 }
@@ -348,15 +350,12 @@ function openCardMenu(c) {
 function renderBanner() {
   const banner = $('#banner');
   const unlinked = comics.filter(c => !handles.has(c.key)).length;
-  if (!comics.length || !unlinked) { banner.hidden = true; return; }
-  const folder = localStorage.getItem('cr.folder');
   const total = comics.length, linked = total - unlinked;
-  let text;
-  if (!FOLDER_PICK) text = `${unlinked} Comics sind noch nicht mit ihrer Datei verbunden. Wähle die Dateien aus.`;
-  else if (!linked) text = folder
-    ? `Zum Lesen den Ordner „${folder}“ einmal wählen. Alle Comics werden sofort verbunden, ohne etwas zu kopieren.`
+  if (!total || linked) { banner.hidden = true; return; }          // teilweise verbunden: zeigt der Status-Knopf oben
+  const folder = localStorage.getItem('cr.folder');
+  const text = !FOLDER_PICK ? `${unlinked} Comics sind noch nicht mit ihrer Datei verbunden. Wähle die Dateien aus.`
+    : folder ? `Zum Lesen den Ordner „${folder}“ einmal wählen. Alle Comics werden sofort verbunden, ohne etwas zu kopieren.`
     : 'Zum Lesen den Comic-Ordner einmal wählen. Alle Comics werden sofort verbunden, ohne etwas zu kopieren.';
-  else text = `${linked} von ${total} Comics verbunden. Wähle den Ordner erneut für die restlichen ${unlinked}.`;
   banner.hidden = false;
   banner.replaceChildren(el('p', {}, text),
     el('button', { class: 'btn primary', type: 'button', onclick: () => pick(FOLDER_PICK ? 'folder' : 'files', 'Alle verbinden') },
@@ -375,6 +374,65 @@ function openAddMenu() {
   openSheet('Comics hinzufügen',
     choice('Ordner wählen', 'Empfohlen: alle Comics im Ordner und in Unterordnern, Unterordner werden Gruppen', () => { closeSheet(); pick('folder', 'Ordner wählen'); }),
     choice('Einzelne Dateien wählen', 'Nur ausgewählte CBZ-, CBR-, ZIP- oder PDF-Dateien', () => { closeSheet(); pick('files', 'Dateien hinzufügen'); }));
+}
+
+// ---------------------------------------------------------------- Kopfzeile
+let resumeKey = null;
+const setIcon = (sel, name) => $(sel).replaceChildren(icon(name));
+
+function openMoreMenu() {
+  const problems = getProblems();
+  openSheet('Menü',
+    choice('Ansicht und Sortierung', 'Gruppieren, sortieren, Kartengröße', openViewSheet),
+    choice(state.hideRead ? 'Gelesene einblenden' : 'Gelesene ausblenden', 'Gelesene Comics aus der Liste nehmen oder wieder zeigen', () => { closeSheet(); setHideRead(!state.hideRead); }),
+    choice('Comics auswählen', 'Mehrere auf einmal als gelesen markieren oder entfernen', startSelect),
+    choice(FOLDER_PICK ? 'Ordner neu verbinden' : 'Dateien verbinden', 'Nach einem Neustart nötig, damit die Comics lesbar sind', () => { closeSheet(); pick(FOLDER_PICK ? 'folder' : 'files', 'Menü: verbinden'); }),
+    problems.length ? choice(`Nicht lesbare Dateien (${problems.length})`, 'Anzeigen, warum sie fehlen', openProblems) : null,
+    choice('Hilfe', 'Verbinden, Lesen, Gesten und wo die Daten liegen', openHelp));
+}
+
+function initHeader() {
+  setIcon('#searchBtn', 'search'); setIcon('#viewBtn', 'arrow-up-down'); setIcon('#selectBtn', 'square-check-big');
+  setIcon('#addBtn', 'plus'); setIcon('#moreBtn', 'ellipsis');
+  $('#viewBtn').addEventListener('click', openViewSheet);
+  $('#hideBtn').addEventListener('click', () => setHideRead(!state.hideRead));
+  $('#selectBtn').addEventListener('click', () => { if (state.select) endSelect(); else startSelect(); });
+  $('#moreBtn').addEventListener('click', openMoreMenu);
+  $('#resumeBtn').addEventListener('click', () => { if (resumeKey) openFromLibrary(resumeKey); });
+  $('#linkBtn').addEventListener('click', () => {
+    const open = comics.filter(c => !handles.has(c.key)).length;
+    if (open) pick(FOLDER_PICK ? 'folder' : 'files', 'Status: verbinden');       // synchron aus dem Tippen, sonst blockt iOS den Dialog
+    else toast(`Alle ${comicsN(comics.length)} sind verbunden.`);
+  });
+  // Schmal: die Suche ist ein Symbol, das sich zum Feld aufklappt
+  const box = $('#searchBox'), input = $('#search');
+  $('#searchBtn').addEventListener('click', () => { box.classList.add('open'); input.focus(); });
+  input.addEventListener('blur', () => { if (!input.value) box.classList.remove('open'); });
+}
+
+function renderHeader() {
+  const reading = readingList()[0];
+  resumeKey = reading ? reading.key : null;
+  const rb = $('#resumeBtn');
+  rb.hidden = !reading;
+  if (reading) {
+    rb.replaceChildren(icon('play'), el('span', { class: 'label' }, `Weiter · S. ${reading.page + 1}`));
+    rb.setAttribute('aria-label', `Weiterlesen: ${reading.title}, Seite ${reading.page + 1}`);
+    rb.title = `Weiterlesen: ${reading.title}`;
+  }
+  const hb = $('#hideBtn');
+  hb.replaceChildren(icon(state.hideRead ? 'eye-off' : 'eye'));
+  hb.setAttribute('aria-pressed', String(state.hideRead));
+  hb.setAttribute('aria-label', state.hideRead ? 'Gelesene einblenden' : 'Gelesene ausblenden');
+  hb.title = hb.getAttribute('aria-label');
+  const total = comics.length, linked = comics.filter(c => handles.has(c.key)).length, all = linked === total;
+  const lb = $('#linkBtn');
+  lb.hidden = !total;
+  lb.className = all ? 'tool' : 'btn hot';
+  lb.replaceChildren(icon('folder-check'), ...(all ? [] : [el('span', {}, `${linked}/${total}`)]));
+  lb.setAttribute('aria-label', all ? `Alle ${total} Comics verbunden` : `${linked} von ${total} Comics verbunden, tippen zum Verbinden`);
+  lb.title = lb.getAttribute('aria-label');
+  $('#selectBtn').setAttribute('aria-pressed', String(state.select));
 }
 
 function renderSelbar() {
@@ -769,7 +827,7 @@ addEventListener('unhandledrejection', e => dlog('Promise-Fehler: ' + ((e.reason
 
 // ---------------------------------------------------------------- Start
 $('#addBtn').addEventListener('click', openAddMenu);
-$('#viewBtn').addEventListener('click', openViewSheet);
+initHeader();
 for (const id of ['#picker', '#folderPicker']) {
   $(id).addEventListener('change', e => {
     const files = e.target.files;

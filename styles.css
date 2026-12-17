@@ -44,9 +44,40 @@ button, select, input { font: inherit; color: inherit; }
   padding: calc(12px + var(--safe-t)) 0 12px; margin-bottom: 4px;
 }
 .lib-head h1 { font-size: 24px; margin-right: auto; }
+.lib-head { gap: 8px; }
+.lib-search { position: relative; width: min(260px, 100%); }
 #search {
-  min-height: 44px; padding: 0 12px; border-radius: 10px; width: min(260px, 100%);
+  width: 100%; min-height: 44px; padding: 0 12px 0 40px; border-radius: 10px;
   border: 1px solid var(--line); background: var(--surface);
+}
+#searchBtn { position: absolute; left: 0; top: 0; pointer-events: none; color: var(--muted); }
+.lib-head .tool { border: 1px solid var(--line); background: var(--surface); }
+.lib-head #searchBtn { border-color: transparent; background: none; }
+.lib-head .tool.add { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+.lib-head .tool.add:active { filter: brightness(.92); }
+.lib-head .tool[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+.lib-head .btn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+.lib-head [hidden] { display: none; }
+.btn.hot { border-color: var(--accent); color: var(--accent); }
+.btn.resume { border-color: var(--accent); }
+.btn.resume .icon { color: var(--accent); }
+@media (max-width: 480px) {
+  .lib-head { gap: 6px; }
+  .lib-head h1 { font-size: 20px; }
+  .lib-head #linkBtn span { display: none; }
+  .lib-head #linkBtn { padding: 0; width: 44px; justify-content: center; }
+  .lib-head #resumeBtn { padding: 0; width: 44px; justify-content: center; }
+  .lib-head .btn .icon { margin: 0; }
+}
+@media (max-width: 760px) {
+  .lib-head .wide, .btn.resume .label { display: none; }
+  .lib-search { width: auto; }
+  #search { display: none; }
+  #searchBtn { position: static; pointer-events: auto; color: var(--text); }
+  .lib-head #searchBtn { border-color: var(--line); background: var(--surface); }
+  .lib-search.open { flex: 1 1 100%; order: 10; width: 100%; }
+  .lib-search.open #search { display: block; }
+  .lib-search.open #searchBtn { position: absolute; pointer-events: none; color: var(--muted); border-color: transparent; background: none; }
 }
 .filters { margin: 0 0 16px; }
 .filters .n { color: inherit; opacity: .65; font-size: 13px; margin-left: 2px; }
