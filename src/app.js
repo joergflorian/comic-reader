@@ -14,7 +14,7 @@ import { el } from './dom.js';
 import { icon } from './icons.js';
 import { BACKUP_NAME, BACKUP_RE, buildBackup, fingerprint, parseBackup, mergeBackup } from './backup.js';
 
-const BUILD = '26 (17.12.2026)';
+const BUILD = '27 (17.12.2026)';
 const $ = sel => document.querySelector(sel);
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -1117,12 +1117,15 @@ function afterClose() {
   if (history.state && history.state.reader) history.back();
 }
 
+// Kurztitel für kleine Flächen: ohne Klammerzusätze wie "(2026) (digital) (Empire)"
+const shortTitle = t => t.replace(/\s*[([][^)\]]*[)\]]/g, ' ').replace(/\s+/g, ' ').trim() || t;
+
 const reader = new Reader($('#reader'), {
   onPage, onClose: afterClose,
   onPrefs: prefs => { if (active) savePrefs(active, prefs); },
   onEnd: () => {
     const next = active && nextComic(active);
-    return next ? { title: next.title, linked: handles.has(next.key) } : null;
+    return next ? { title: next.title, short: shortTitle(next.title), cover: next.coverData || null, linked: handles.has(next.key) } : null;
   },
   onNext: () => { const next = active && nextComic(active); if (next) continueWith(next); },
 });
