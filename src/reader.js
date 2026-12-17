@@ -697,7 +697,7 @@ export class Reader {
     },
     info.cover ? el('img', { src: info.cover, alt: '' }) : el('span', { class: 'nt-ph', 'aria-hidden': 'true' }),
     el('span', { class: 'nt-title' }, info.short || info.title),
-    el('span', { class: 'nt-hint' }, info.linked ? 'Weiter ›' : 'nicht verbunden'));
+    info.linked ? null : el('span', { class: 'nt-hint' }, 'nicht verbunden'));
     t.replaceChildren(card, lib);
     t.hidden = false;
   }
