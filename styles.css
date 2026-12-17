@@ -308,7 +308,7 @@ button, select, input { font: inherit; color: inherit; }
 }
 .help[hidden] { display: none; }
 .help h2 { font-size: 20px; text-align: center; }
-.help-zones { display: grid; grid-template-columns: 3fr 4fr 3fr; gap: 8px; min-height: 30vh; }
+.help-zones { display: grid; grid-template-columns: 1fr 2fr 1fr; gap: 8px; min-height: 30vh; }
 .help-zone {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 12px; text-align: center;
   border: 2px dashed rgba(242, 181, 61, .7); border-radius: 12px;

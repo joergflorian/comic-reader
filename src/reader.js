@@ -12,6 +12,7 @@ const HELP_KEY = 'cr.helpSeen';
 const FIT_LABELS = { page: 'Ganze Seite', fill: 'Füllen (leicht gestreckt)', width: 'Breite' };
 const FIT_ICONS = { page: 'maximize', fill: 'maximize-2', width: 'move-horizontal' };
 const MAX_ZOOM = 8;
+const EDGE_ZONE = 0.25;        // Breite der Blätter-Zonen links und rechts; die Mitte (50 %) zeigt die Leisten und zoomt
 const MAX_STRETCH = 0.15;      // Modus "Füllen": Seite darf bis zu 15 % breiter gezogen werden, damit die Breite genutzt wird
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
@@ -802,8 +803,8 @@ export class Reader {
   onTap(p) {
     if (!this.sheet.hidden) return;
     const SW = this.stage.clientWidth;
-    if (p.x < SW * 0.3) { this.setBars(false); return this.scrollStep('left') || this.turn('left'); }
-    if (p.x > SW * 0.7) { this.setBars(false); return this.scrollStep('right') || this.turn('right'); }
+    if (p.x < SW * EDGE_ZONE) { this.setBars(false); return this.scrollStep('left') || this.turn('left'); }
+    if (p.x > SW * (1 - EDGE_ZONE)) { this.setBars(false); return this.scrollStep('right') || this.turn('right'); }
     const now = performance.now();
     if (this.lastTap && now - this.lastTap.t < 300 && Math.hypot(p.x - this.lastTap.x, p.y - this.lastTap.y) < 40) {
       clearTimeout(this.tapTimer);

@@ -12,7 +12,7 @@ import { seriesOf } from './series.js';
 import { el } from './dom.js';
 import { icon } from './icons.js';
 
-const BUILD = '14 (17.12.2026)';
+const BUILD = '15 (17.12.2026)';
 const $ = sel => document.querySelector(sel);
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
