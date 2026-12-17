@@ -306,8 +306,28 @@ button, select, input { font: inherit; color: inherit; }
 
 .version { margin: 20px 0 8px; text-align: center; color: #6f737d; font-size: 12px; }
 
-/* Menüs von unten in der Bibliothek */
+/* Dialoge der Bibliothek: Handy von unten, Tablet als Fenster in der Mitte */
 .lib-sheet { position: fixed; z-index: 40; }
+.lib-sheet .sheet-body { max-height: 92vh; max-height: 92dvh; padding-top: 0; gap: 14px; }
+.lib-sheet .sheet-head { position: sticky; top: 0; z-index: 1; margin: 0 -2px; padding: 16px 2px 12px; background: var(--surface); border-bottom: 1px solid var(--line); }
+@media (min-width: 700px) {
+  .lib-sheet { align-items: center; padding: 3vh 24px; }
+  .lib-sheet .sheet-body {
+    max-width: 780px; max-height: 94vh; max-height: 94dvh; border-radius: 18px; border: 1px solid var(--line); gap: 18px;
+    padding: 0 28px 26px; box-shadow: 0 24px 60px rgba(0, 0, 0, .6);
+  }
+  .lib-sheet .sheet-head { margin: 0 -28px; padding: 22px 28px 16px; }
+  .lib-sheet .sheet-head h2 { font-size: 24px; }
+  .lib-sheet .choice { min-height: 64px; padding: 12px 18px; font-size: 17px; }
+  .lib-sheet .choice .muted { font-size: 14px; }
+  .lib-sheet.tall .sheet-body { height: 94vh; height: 94dvh; max-width: 980px; }
+  .lib-sheet.tall .logbox { flex: 1; max-height: none; min-height: 40vh; font-size: 12px; }
+}
+.help-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 26px 36px; }
+.help-part h3 { font-size: 15px; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: .04em; margin: 0 0 8px; }
+.help-part ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 9px; }
+.help-part li { font-size: 15px; line-height: 1.45; color: var(--muted); }
+.help-part li strong { color: var(--text); font-weight: 600; }
 .sheet-body .small { font-size: 13px; word-break: break-word; }
 .choice {
   display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; min-height: 52px;

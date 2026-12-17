@@ -150,9 +150,11 @@ async function migrateCovers() {
   if (fixed || lost) dlog(`Covers umgestellt: ${fixed} ok, ${lost} neu zu erzeugen`);
 }
 
-// ---------------------------------------------------------------- Sheets (Menüs von unten)
+// ---------------------------------------------------------------- Dialoge (Tablet: Fenster in der Mitte, Handy: von unten)
+const TALL_SHEETS = new Set(['Hilfe', 'Protokoll', 'Gruppen aufräumen']);   // nutzen fast die ganze Höhe
 function openSheet(title, ...nodes) {
   const sh = $('#libSheet');
+  sh.classList.toggle('tall', TALL_SHEETS.has(title));
   sh.querySelector('.sheet-body').replaceChildren(
     el('div', { class: 'sheet-head' }, el('h2', {}, title), el('button', { class: 'btn', type: 'button', onclick: closeSheet }, 'Fertig')),
     ...nodes.filter(Boolean));
@@ -685,13 +687,48 @@ function setReadMode(mode) {
 }
 
 function openHelp() {
-  const part = (title, ...lines) => el('div', { class: 'help-part' }, el('h3', {}, title), ...lines.map(t => el('p', { class: 'muted' }, t)));
+  const part = (title, ...items) => el('section', { class: 'help-part' }, el('h3', {}, title),
+    el('ul', {}, ...items.map(([lead, text]) => el('li', {}, lead ? el('strong', {}, lead + ' ') : null, text))));
   openSheet('Hilfe',
-    part('Comics verbinden', 'Über „Ordner verbinden“ (Infoleiste oben) oder das Zahnrad den Comic-Ordner aus Dateien/iCloud wählen. Dabei wird nichts kopiert, die App liest die Dateien nur.',
-      'Nach jedem Neustart der App den Ordner einmal erneut wählen. Safari erlaubt keinen dauerhaften Zugriff. Alles Gemerkte (Fortschritt, Covers) bleibt erhalten.'),
-    part('Lesen', 'Rand links/rechts antippen blättert, Mitte zeigt die Leiste, Doppeltippen zoomt, nach unten wischen schließt. Im Reader erklärt das „?“ oben alle Symbole.'),
-    part('Ordnen', 'Unter „Darstellung“ gruppierst du nach Ordner, Serie, Status, Format oder Anfangsbuchstabe. Lang drücken oder „⋯“ öffnet das Menü einer Karte.'),
-    part('Wo liegen die Daten?', 'Nur im Speicher von Safari auf diesem Gerät. Die Comics selbst bleiben in iCloud. Ein anderes Gerät hat eine eigene, leere Bibliothek.'));
+    el('div', { class: 'help-grid' },
+      part('Comics verbinden',
+        ['Ordner wählen:', 'Mehr (Zahnrad) → „Ordner wählen“ oder in der Infoleiste „Ordner verbinden“. Den Comic-Ordner in Dateien/iCloud auswählen. Es wird nichts kopiert, die App liest die Dateien nur beim Lesen.'],
+        ['Nach jedem Neustart:', 'den Ordner einmal erneut wählen. Safari erlaubt keinen dauerhaften Zugriff. Fortschritt, Cover und Einstellungen bleiben erhalten.'],
+        ['Neue und umbenannte Comics:', 'Ordner erneut wählen. Neue werden eingelesen, bekannte nur wieder verbunden. Umbenannte Dateien erkennt die App an der Dateigröße, der Lesestand bleibt.'],
+        ['Formate:', 'CBZ, ZIP, CBR (RAR4 und RAR5) und PDF. Solide oder verschlüsselte RAR-Archive gehen nicht, sie stehen dann unter Mehr → „Nicht lesbare Dateien“.'],
+        ['iCloud:', 'Liegt eine Datei nur in der Cloud, kann das erste Öffnen dauern. Während des Einlesens bleibt der Bildschirm an.']),
+      part('Bibliothek',
+        ['Weiterlesen:', 'oben das zuletzt gelesene Comic groß, daneben weitere angefangene (eines pro Serie). „Alle ›“ zeigt alle angefangenen.'],
+        ['Filter und Suche:', 'Alle, Ungelesen, Angefangen, Gelesen. Die Lupe sucht in Titel und Dateiname.'],
+        ['Darstellung (Regler-Symbol):', 'Raster oder Liste, Kartengröße von Winzig bis Groß, Sortierung, Gruppieren nach Ordner, Serie, Status, Format oder A–Z, gelesene Comics zeigen, abdunkeln oder ausblenden, alle Gruppen ein- oder ausklappen.'],
+        ['Gruppen:', 'Kopfzeile antippen klappt sie auf oder zu. Der Doppelhaken markiert die ganze Gruppe als gelesen oder ungelesen.'],
+        ['Auswählen (Häkchen-Symbol):', 'mehrere Comics antippen, dann Gelesen, Ungelesen, Serie oder Entfernen.'],
+        ['Einzelnes Comic:', '„⋯“ auf der Karte oder lang drücken: gelesen/ungelesen, Lesefortschritt zurücksetzen, Serie ändern, aus der Bibliothek entfernen (die Datei bleibt unverändert).']),
+      part('Serien und Gruppen',
+        ['Automatisch:', 'Bei „Gruppieren nach Serie“ fasst die App Schreibvarianten („Event Horizon - Inferno“ und „Event Horizon: Inferno“), Zusätze wie „Part Two“ und einzelne Tippfehler selbst zusammen.'],
+        ['Von Hand:', 'Stift in der Gruppenkopfzeile, „Serie“ in der Auswahl oder „Serie ändern“ im Kartenmenü. Einen vorhandenen Namen wählen führt Serien zusammen, „Automatisch“ hebt die Zuweisung auf.'],
+        ['Gruppen aufräumen:', 'Unter Mehr. Zeigt Vorschläge, die du zusammenführen oder getrennt lassen kannst.'],
+        ['Reihenfolge:', 'Innerhalb einer Serie nach Bandnummer, sonst nach Name.']),
+      part('Lesen',
+        ['Blättern:', 'Rand links oder rechts antippen oder wischen. Bei vergrößerter Seite scrollt das Antippen erst weiter.'],
+        ['Leisten:', 'Mitte antippen blendet Leisten ein und aus. Doppeltippen zoomt, zwei Finger zoomen frei, ein Finger verschiebt.'],
+        ['Schließen:', 'langes Wischen nach unten oder „Bibliothek“ oben links.'],
+        ['Untere Leiste:', 'Übersicht (Vorschaubilder, nicht bei CBR), Kapitel, Anpassen, Doppelseite, Richtung, Ränder.'],
+        ['Anpassen:', 'Füllen (Standard, Seite wird bis 15 % gestreckt, bleibt ganz sichtbar), Ganze Seite oder Breite. Gilt je Serie.'],
+        ['Doppelseite:', 'Auto zeigt zwei Seiten nur im Querformat. Richtung „R → L“ ist für Manga (je Serie). Ränder schneidet weiße oder schwarze Ränder ab.'],
+        ['Springen:', 'auf „12 / 48“ tippen und die Seitenzahl eintippen, oder den Schieber ziehen.'],
+        ['Letzte Seite:', 'Am rechten Rand erscheint der nächste Band, antippen öffnet ihn. „Bibliothek“ führt zurück. Das „?“ oben im Reader erklärt alle Symbole.']),
+      part('Sicherung und Daten',
+        ['Wo liegt was:', 'Fortschritt, Cover und Einstellungen liegen nur im Speicher von Safari auf diesem Gerät. Die Comics bleiben in iCloud. Ein anderes Gerät hat eine eigene, leere Bibliothek.'],
+        ['Risiko:', 'Bei knappem Speicher kann iOS Websitedaten löschen. Dann sind Lesestand und Serien weg, die Comics nicht.'],
+        ['Sicherung speichern:', 'Mehr → „Sicherung speichern“ legt Lesestand, Serien und Cover als Datei ab (ein Tippen, in iCloud sichern). Die App erinnert daran, wenn sie nicht aktuell ist.'],
+        ['Einspielen:', 'Mehr → „Sicherung einspielen“. Liegt die Datei „comicreader-backup.json“ im Comic-Ordner, wird sie beim Ordner wählen automatisch eingespielt.'],
+        ['Vollbild:', 'In Safari Teilen → „Zum Home-Bildschirm“, dann startet die App ohne Safari-Leisten.']),
+      part('Updates und Probleme',
+        ['Update:', 'Die App prüft bei jedem Öffnen. Eine neue Version erscheint, wenn du sie ganz schließt und wieder öffnest. Die Version steht unten in der Bibliothek und unter Mehr.'],
+        ['Comic öffnet nicht:', 'Der Ordner ist nicht verbunden. Ordner erneut wählen.'],
+        ['Fehlersuche:', 'Mehr → „Protokoll“ zeigt, was die App getan hat. „Kopieren“ oder „Teilen“ schickt es weiter.'],
+        ['Kein Zugriff auf Dateien:', 'Dateien-App prüfen, ob der Ordner vollständig aus iCloud geladen ist.'])));
 }
 const saveCollapsed = () => localStorage.setItem('cr.collapsed', JSON.stringify([...collapsed]));
 function groupKeys() {

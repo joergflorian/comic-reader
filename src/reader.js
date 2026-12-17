@@ -222,7 +222,7 @@ export class Reader {
         item('chevron-left', 'Lang nach unten wischen: zurück zur Bibliothek'),
         hasGrid ? item('layout-grid', 'Seitenübersicht mit Vorschaubildern') : null,
         item('hash', 'Auf „12 / 48“ tippen: Seitenzahl eintippen und springen'),
-        item('maximize', 'Anpassen: Ganze Seite, Füllen (Seite bleibt ganz sichtbar, wird bis 15 % gestreckt) oder Breite (gilt für die Serie)'),
+        item('maximize', 'Anpassen: Füllen (Standard, Seite bleibt ganz sichtbar, wird bis 15 % gestreckt), Ganze Seite oder Breite (gilt für die Serie)'),
         item('crop', 'Ränder: Weiße oder schwarze Ränder automatisch abschneiden'),
         item('arrow-left-right', 'Richtung: Rechts → Links für Manga (gilt für die Serie)'),
         item('book-open', 'Doppelseite: Auto zeigt zwei Seiten nur im Querformat'),

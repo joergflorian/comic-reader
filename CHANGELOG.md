@@ -1,5 +1,10 @@
 # Änderungen
 
+## 1.0.33 RC (2026-12-17)
+
+- Dialoge der Bibliothek (Kartenmenü, Serie zuweisen, Gruppen aufräumen, Protokoll, Hilfe): auf dem Tablet als Fenster in der Mitte, größer und höher; Kopfzeile mit „Fertig“ bleibt beim Scrollen stehen
+- Hilfe neu und vollständig in sechs Abschnitten (verbinden, Bibliothek, Serien, Lesen, Sicherung, Probleme); Reader-Hilfe nennt „Füllen“ als Standard
+
 ## 1.0.32 RC (2026-12-17)
 
 - Anpassung „Füllen“ ist jetzt die Standardansicht; früher gespeicherte Anpassungen (Ganze Seite/Breite) werden einmalig zurückgesetzt
