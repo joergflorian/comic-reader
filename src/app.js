@@ -9,12 +9,12 @@ import { allComics, putComic, deleteComic, fileKey, requestPersistence } from '.
 import { Reader } from './reader.js';
 import { matchRenames } from './rename.js';
 import { dlog, now, ms, getLog, logStats, clearLog, debugOn, sessionId } from './debug.js';
-import { seriesOf, seriesKey } from './series.js';
+import { seriesOf, seriesKey, analyzeSeries, volumeNumber } from './series.js';
 import { el } from './dom.js';
 import { icon } from './icons.js';
 import { BACKUP_NAME, BACKUP_RE, buildBackup, fingerprint, parseBackup, mergeBackup } from './backup.js';
 
-const BUILD = '24 (17.12.2026)';
+const BUILD = '25 (17.12.2026)';
 const $ = sel => document.querySelector(sel);
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -61,9 +61,37 @@ const metaTitle = m => m && (m.title || (m.series ? m.series + (m.number != null
 const formatLabel = f => ({ cbz: 'CBZ', cbr: 'CBR', pdf: 'PDF' }[f] || f.toUpperCase());
 const comicsN = n => `${n} ${n === 1 ? 'Comic' : 'Comics'}`;
 const isRead = c => c.lastRead > 0 && c.page >= c.pages - 1;
-const seriesName = c => c.series || seriesOf(c.name);
-const sameSeries = (a, b) => seriesKey(seriesName(a)) === seriesKey(seriesName(b));
-const compareVolumes = (a, b) => ((a.number != null && b.number != null) ? a.number - b.number : 0) || collator.compare(a.name, b.name);
+const seriesName = c => c.seriesManual || c.series || seriesOf(c.name);      // von Hand zugewiesen > ComicInfo > aus dem Dateinamen
+
+// Intelligente Gruppierung: Schreibvarianten und sichere Zusätze werden automatisch zusammengelegt, weitere Fälle als Vorschlag angeboten
+const DISMISSED_KEY = 'cr.dismissedMerges';
+let seriesInfo = { alias: new Map(), canon: k => k, suggestions: [] };
+function rebuildSeries() {
+  const by = new Map();
+  for (const c of comics) {
+    const name = seriesName(c), k = seriesKey(name);
+    if (!by.has(k)) by.set(k, { key: k, spellings: new Map(), count: 0, pinned: false });
+    const e = by.get(k);
+    e.count++; e.pinned = e.pinned || !!c.seriesManual;
+    e.spellings.set(name, (e.spellings.get(name) || 0) + 1);
+  }
+  const entries = [...by.values()].map(e => ({ key: e.key, count: e.count, pinned: e.pinned, name: [...e.spellings].sort((a, b) => (b[1] - a[1]) || collator.compare(a[0], b[0]))[0][0] }));
+  seriesInfo = analyzeSeries(entries);
+  seriesInfo.entries = entries.filter(e => !seriesInfo.alias.has(e.key));
+  let dismissed = []; try { dismissed = JSON.parse(localStorage.getItem(DISMISSED_KEY) || '[]'); } catch { /* ignorieren */ }
+  seriesInfo.suggestions = seriesInfo.suggestions.filter(s => !dismissed.includes(s.id));
+}
+const groupKey = name => { const k = seriesKey(name); return seriesInfo.alias.get(k) || k; };
+const sameSeries = (a, b) => groupKey(seriesName(a)) === groupKey(seriesName(b));
+// Reihenfolge in einer Serie: erst Unterserie (bei zusammengeführten Titeln, z. B. "Inferno" vor/nach "Dark Descent"), dann Bandnummer, dann Name
+const subSeries = c => seriesKey(c.series || seriesOf(c.name));
+const volOf = c => c.number != null ? c.number : volumeNumber(c.name);
+const compareVolumes = (a, b) => {
+  const sa = subSeries(a), sb = subSeries(b);
+  if (sa !== sb) return collator.compare(sa, sb);
+  const na = volOf(a), nb = volOf(b);
+  return ((na != null && nb != null) ? na - nb : 0) || collator.compare(a.name, b.name);
+};
 
 async function makeCover(blob) {
   const W = 360, MAX_H = 540;
@@ -175,7 +203,7 @@ const NO_FOLDER = 'Ohne Ordner', SINGLES = 'Einzelbände';
 const STATUS_ORDER = ['Angefangen', 'Ungelesen', 'Gelesen'];
 const GROUPINGS = {
   folder: { label: 'Nach Ordner', of: c => c.folder || NO_FOLDER, last: [NO_FOLDER], inner: 'name' },
-  series: { label: 'Nach Serie', of: seriesName, key: seriesKey, last: [SINGLES], inner: 'name', singles: true },
+  series: { label: 'Nach Serie', of: seriesName, key: groupKey, last: [SINGLES], inner: 'name', singles: true },
   status: { label: 'Nach Lesestatus', of: c => isRead(c) ? 'Gelesen' : c.lastRead ? 'Angefangen' : 'Ungelesen', order: STATUS_ORDER },
   format: { label: 'Nach Format', of: c => formatLabel(c.format) },
   letter: { label: 'Nach Anfangsbuchstabe', of: c => { const ch = c.title.trim().charAt(0).toUpperCase(); return /[A-Z]/.test(ch) ? ch : '#'; }, last: ['#'] },
@@ -196,8 +224,11 @@ function groupComics(list, mode) {
       e.items.push(c);
       e.spellings.set(name, (e.spellings.get(name) || 0) + 1);
     }
-    for (const { items, spellings } of byKey.values()) {
-      const best = [...spellings].sort((a, b) => (b[1] - a[1]) || collator.compare(a[0], b[0]))[0][0];
+    for (const [k, { items, spellings }] of byKey) {
+      // Schreibweise: bevorzugt die der Zielserie selbst (z. B. der kürzere Titel), sonst die häufigste
+      const own = [...spellings].filter(([n]) => seriesKey(n) === k);
+      const pool = own.length ? own : [...spellings];
+      const best = pool.sort((a, b) => (b[1] - a[1]) || collator.compare(a[0], b[0]))[0][0];
       groups.set(best, items);
     }
   } else {
@@ -223,6 +254,7 @@ function readingList() {
 }
 
 function render() {
+  rebuildSeries();
   $('#library').style.setProperty('--card-min', (SIZES[state.size] || 150) + 'px');
   $('#library').dataset.size = state.size;
   $('#library').classList.toggle('selecting', state.select);
@@ -289,6 +321,12 @@ function groupHeader(name, list, key, { markable = true, all = list } = {}) {
       onclick: () => { for (const c of list) all ? selected.delete(c.key) : selected.add(c.key); render(); },
     }, all ? 'Abwählen' : 'Alle wählen'));
   } else if (markable) {
+    if (state.group === 'series' && name !== SINGLES) {
+      head.append(el('button', {
+        class: 'group-action', type: 'button', 'aria-label': `Serie „${name}“ ändern oder zusammenführen`, title: 'Serie ändern oder zusammenführen',
+        onclick: () => openSeriesSheet(all),
+      }, icon('pencil')));
+    }
     const unread = list.filter(c => !isRead(c));
     const label = unread.length ? `${comicsN(unread.length)} in „${name}“ als gelesen markieren` : `Alle in „${name}“ als ungelesen zurücksetzen`;
     head.append(el('button', {
@@ -365,6 +403,7 @@ function openCardMenu(c) {
     el('p', { class: 'muted small' }, info),
     choice(read ? 'Als ungelesen markieren' : 'Als gelesen markieren', '', () => { closeSheet(); setRead([c], !read); }),
     c.lastRead && !read ? choice('Lesefortschritt zurücksetzen', 'Beginnt wieder bei Seite 1', () => { closeSheet(); setRead([c], false); }) : null,
+    choice('Serie ändern', `Jetzt: ${seriesName(c)}`, () => openSeriesSheet([c])),
     choice('Aus Bibliothek entfernen', 'Die Datei selbst bleibt unverändert', () => { closeSheet(); removeComic(c); }, 'danger'));
 }
 
@@ -586,6 +625,7 @@ function openGearPop(anchor = $('#settingsBtn')) {
     mitem('upload', 'Sicherung einspielen', () => { closeLpop(); $('#backupPicker').click(); }),
     el('div', { class: 'msep' }),
     mitem('circle-question-mark', 'Hilfe', () => { closeLpop(); openHelp(); }),
+    mitem('sparkles', 'Gruppen aufräumen', () => { closeLpop(); openMergeSheet(); }, seriesInfo.suggestions.length ? `${seriesInfo.suggestions.length} Vorschläge` : ''),
     mitem('file-text', 'Protokoll', () => { closeLpop(); openLog(); }, (n => n ? `${n} Fehler` : '')(logStats().error)),
     el('p', { class: 'muted small ver' }, 'Version ' + BUILD + (debugOn ? ' · Debug' : '')),
   ]);
@@ -600,6 +640,7 @@ function renderSelbar() {
     el('span', { class: 'sel-count' }, n ? comicsN(n) + ' gewählt' : 'Comics antippen'),
     el('button', { class: 'btn', type: 'button', disabled: n ? null : '', onclick: () => bulkRead(true) }, 'Gelesen'),
     el('button', { class: 'btn', type: 'button', disabled: n ? null : '', onclick: () => bulkRead(false) }, 'Ungelesen'),
+    el('button', { class: 'btn', type: 'button', disabled: n ? null : '', onclick: () => openSeriesSheet(comics.filter(c => selected.has(c.key)), endSelect) }, icon('tag'), 'Serie'),
     el('button', { class: 'btn danger', type: 'button', disabled: n ? null : '', onclick: bulkRemove }, 'Entfernen'),
     el('button', { class: 'btn primary', type: 'button', onclick: endSelect }, 'Fertig'));
 }
@@ -637,6 +678,77 @@ function openHelp() {
 const saveCollapsed = () => localStorage.setItem('cr.collapsed', JSON.stringify([...collapsed]));
 function groupKeys() {
   return isGrouped() ? [...groupComics(visibleComics(), state.group).map(([n]) => state.group + ':' + n)] : [];
+}
+
+// ---------------------------------------------------------------- Serie zuweisen, Gruppen aufräumen
+/** Weist den Comics eine Serie von Hand zu (gilt vor ComicInfo und Dateiname). name = '' setzt auf automatisch zurück. */
+async function assignSeries(list, name) {
+  name = name.trim().replace(/\s+/g, ' ');
+  for (const c of list) {
+    if (name) c.seriesManual = name; else delete c.seriesManual;
+    await putComic(c).catch(() => {});
+  }
+  dlog(`Serie ${name ? `„${name}“ zugewiesen` : 'auf automatisch gesetzt'}: ${list.length} Comics`);
+  render();
+}
+
+function openSeriesSheet(list, onDone) {
+  if (!list.length) return;
+  const counts = new Map();
+  for (const c of list) { const n = seriesName(c); counts.set(n, (counts.get(n) || 0) + 1); }
+  const start = [...counts].sort((a, b) => b[1] - a[1])[0][0];
+  const input = el('input', { class: 'field', type: 'text', value: start, 'aria-label': 'Name der Serie', enterkeyhint: 'done', autocomplete: 'off', autocapitalize: 'words', spellcheck: 'false' });
+  const known = (seriesInfo.entries || []).map(e => e.name);
+  const sugg = el('div', { class: 'chapters' });
+  const apply = async name => { closeSheet(); await assignSeries(list, name); if (onDone) onDone(); };
+  const ok = el('button', { class: 'btn primary', type: 'button', onclick: () => input.value.trim() && apply(input.value) }, 'Zuweisen');
+  const refresh = () => {
+    const q = seriesKey(input.value);
+    const hits = known.filter(n => n !== input.value.trim() && (!q || seriesKey(n).includes(q) || q.includes(seriesKey(n)))).sort((a, b) => collator.compare(a, b)).slice(0, 8);
+    sugg.replaceChildren(...hits.map(n => el('button', { class: 'choice', type: 'button', onclick: () => { input.value = n; refresh(); } }, el('strong', {}, n))));
+    ok.disabled = !input.value.trim();
+  };
+  input.addEventListener('input', refresh);
+  input.addEventListener('keydown', e => { if (e.key === 'Enter' && input.value.trim()) apply(input.value); });
+  refresh();
+  const manual = list.some(c => c.seriesManual);
+  openSheet('Serie zuweisen',
+    el('p', { class: 'muted small' }, `${comicsN(list.length)}${list.length === 1 ? `: ${list[0].title}` : ''}. Tippe einen Namen oder wähle eine vorhandene Serie, um zusammenzuführen.`),
+    el('label', { class: 'fieldlabel' }, 'Name der Serie', input),
+    sugg,
+    el('div', { class: 'row two' }, ok, manual ? el('button', { class: 'btn', type: 'button', onclick: () => apply('') }, 'Automatisch') : null));
+  setTimeout(() => { input.focus(); input.select(); }, 60);
+}
+
+function openMergeSheet() {
+  const list = seriesInfo.suggestions;
+  const nameOf = k => (seriesInfo.entries.find(e => e.key === k) || {}).name || k;
+  const countOf = k => (seriesInfo.entries.find(e => e.key === k) || {}).count || 0;
+  const blocks = list.map(sg => {
+    const input = el('input', { class: 'field', type: 'text', value: sg.target, 'aria-label': 'Neuer Name der Serie', autocomplete: 'off', spellcheck: 'false' });
+    return el('div', { class: 'merge' },
+      el('div', { class: 'muted small' }, `${sg.members.length} Serien, ${comicsN(sg.count)}:`),
+      el('ul', { class: 'merge-list' }, ...sg.members.map(k => el('li', {}, `${nameOf(k)} `, el('span', { class: 'muted' }, `(${countOf(k)})`)))),
+      el('label', { class: 'fieldlabel' }, 'Zusammenführen als', input),
+      el('div', { class: 'row two' },
+        el('button', { class: 'btn primary', type: 'button', onclick: async () => {
+          const name = input.value.trim();
+          if (!name) return;
+          const keys = new Set(sg.members);
+          await assignSeries(comics.filter(c => keys.has(groupKey(seriesName(c)))), name);
+          openMergeSheet();
+        } }, 'Zusammenführen'),
+        el('button', { class: 'btn', type: 'button', onclick: () => {
+          let d = []; try { d = JSON.parse(localStorage.getItem(DISMISSED_KEY) || '[]'); } catch { /* ignorieren */ }
+          localStorage.setItem(DISMISSED_KEY, JSON.stringify([...d, sg.id].slice(-300)));
+          rebuildSeries(); openMergeSheet();
+        } }, 'Getrennt lassen')));
+  });
+  openSheet('Gruppen aufräumen',
+    el('p', { class: 'muted small' }, list.length
+      ? 'Diese Serien könnten zusammengehören. Eindeutige Fälle (Schreibvarianten, „Part One“, Tippfehler) legt die App schon von selbst zusammen.'
+      : 'Keine Vorschläge. Eindeutige Fälle (Schreibvarianten, „Part One“, Tippfehler) legt die App von selbst zusammen. Einzelne Comics kannst du über ihr Menü oder die Auswahl einer Serie zuweisen.'),
+    ...blocks);
 }
 
 // ---------------------------------------------------------------- Protokoll anzeigen, kopieren, teilen

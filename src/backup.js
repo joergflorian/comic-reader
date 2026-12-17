@@ -6,8 +6,8 @@ export const BACKUP_NAME = 'comicreader-backup.json';
 export const BACKUP_RE = /^comicreader-backup.*\.json$/i;
 
 const FIELDS = ['key', 'name', 'size', 'title', 'format', 'pages', 'chapters', 'page', 'lastRead', 'added',
-  'series', 'number', 'manga', 'metaChecked', 'folder'];
-const FILL = ['series', 'number', 'manga', 'folder'];           // nur ergänzen, wenn lokal leer
+  'series', 'seriesManual', 'number', 'manga', 'metaChecked', 'folder'];
+const FILL = ['series', 'seriesManual', 'number', 'manga', 'folder'];           // nur ergänzen, wenn lokal leer
 
 export function buildBackup(comics, prefs, now = Date.now()) {
   return {
