@@ -1,18 +1,47 @@
-"""Lokaler Testserver: liefert den Projektordner aus und nimmt Logzeilen der Spike-Seite per POST /log entgegen.
+"""Lokaler Testserver: liefert den Projektordner aus und sammelt Logzeilen der App (mit ?debug=1 an der Adresse).
 
 Start:  python tools/devserver.py [port]
-Log:    logs/ipad-spike.log
+Log:    logs/app.log   (wird bei 1 MB nach app.log.1 rotiert, es bleibt höchstens eine alte Datei)
+Lesen:  GET /log?tail=200   oder die Datei direkt
+
+Die App schickt die Zeilen gebündelt als JSON {"sid": "...", "lines": [...]}. Der Server begrenzt zusätzlich:
+Body höchstens 64 KB, je Sitzung höchstens 2000 Zeilen.
 """
+import json
 import os
 import sys
+import threading
 from datetime import datetime
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 LOG_DIR = os.path.join(ROOT, 'logs')
-LOG_FILE = os.path.join(LOG_DIR, 'ipad-spike.log')
+LOG_FILE = os.path.join(LOG_DIR, 'app.log')
 MAX_BODY = 64 * 1024
+MAX_FILE = 1024 * 1024
+MAX_PER_SESSION = 2000
+
+_lock = threading.Lock()
+_counts = {}
+
+
+def append(client, sid, lines):
+    """Hängt Zeilen an die Logdatei an (mit Rotation und Sitzungs-Limit). Gibt die Zahl der geschriebenen Zeilen zurück."""
+    with _lock:
+        used = _counts.get(sid, 0)
+        room = max(0, MAX_PER_SESSION - used)
+        lines = lines[:room]
+        if not lines:
+            return 0
+        _counts[sid] = used + len(lines)
+        os.makedirs(LOG_DIR, exist_ok=True)
+        if os.path.exists(LOG_FILE) and os.path.getsize(LOG_FILE) > MAX_FILE:
+            os.replace(LOG_FILE, LOG_FILE + '.1')
+        with open(LOG_FILE, 'a', encoding='utf-8') as f:
+            for line in lines:
+                f.write(f'[{client} {sid}] {line}\n')
+        return len(lines)
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -22,12 +51,40 @@ class Handler(SimpleHTTPRequestHandler):
             return
         length = min(int(self.headers.get('Content-Length', 0)), MAX_BODY)
         body = self.rfile.read(length).decode('utf-8', 'replace')
-        os.makedirs(LOG_DIR, exist_ok=True)
-        stamp = datetime.now().strftime('%H:%M:%S')
-        with open(LOG_FILE, 'a', encoding='utf-8') as f:
-            f.write(f'{stamp} [{self.client_address[0]}] {body}\n')
+        sid, lines = '-', []
+        try:
+            data = json.loads(body)
+            sid = str(data.get('sid', '-'))[:12]
+            lines = [str(x)[:700] for x in data.get('lines', [])][:200]
+        except (ValueError, AttributeError):          # alter Stil: eine einzelne Zeile als Text
+            lines = [datetime.now().strftime('%H:%M:%S') + ' ' + body[:700]]
+        append(self.client_address[0], sid, lines)
         self.send_response(204)
         self.end_headers()
+
+    def do_GET(self):
+        if self.path.split('?')[0] == '/log':
+            tail = 200
+            if 'tail=' in self.path:
+                try:
+                    tail = max(1, min(2000, int(self.path.split('tail=')[1].split('&')[0])))
+                except ValueError:
+                    pass
+            text = ''
+            if os.path.exists(LOG_FILE):
+                with open(LOG_FILE, encoding='utf-8', errors='replace') as f:
+                    text = ''.join(f.readlines()[-tail:])
+            data = text.encode('utf-8')
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/plain; charset=utf-8')
+            self.send_header('Content-Length', str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        super().do_GET()
+
+    def log_message(self, fmt, *args):                # keine Zeile je Dateizugriff in der Konsole
+        pass
 
     def end_headers(self):
         self.send_header('Cache-Control', 'no-store')

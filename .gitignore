@@ -5,10 +5,6 @@ testdata/
 logs/
 *.part
 
-# Test- und Messseiten, die nur mit dem lokalen Testserver (tools/devserver.py) funktionieren
-spike.html
-bench.html
-
 # Comic-Dateien gehören nie ins Repository
 *.cbz
 *.cbr

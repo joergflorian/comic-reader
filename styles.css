@@ -441,3 +441,10 @@ button, select, input { font: inherit; color: inherit; }
 [data-size=xs] .done { width: 18px; height: 18px; font-size: 11px; }
 [data-size=xs] .progress { height: 3px; }
 .list .card-menu, [data-size=xs] .list .card-menu { width: 44px; height: 44px; }
+
+/* Protokoll */
+.logbox {
+  margin: 0; padding: 10px; max-height: 42vh; overflow: auto; border-radius: 10px; border: 1px solid var(--line); background: var(--bg);
+  font: 11px/1.45 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-word; -webkit-user-select: text; user-select: text;
+}
+.row.two .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }

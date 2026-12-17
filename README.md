@@ -33,7 +33,15 @@ node tools/cbr2cbz.mjs <datei.cbr | ordner> [--out <zielordner>] [--force]
 ## Entwicklung
 
 ```
-python tools/devserver.py 8080     # statischer Server; mit ?debug=1 an der Adresse werden Zeitmessungen in logs/ gesammelt
+python tools/devserver.py 8080     # statischer Server; mit ?debug=1 an der Adresse sammelt er das Protokoll der App in logs/app.log
 ```
+
+### Protokoll (Logger)
+
+Die App führt immer ein kleines Protokoll (`src/debug.js`): die letzten 400 Zeilen im Speicher, die letzten 200 gesichert im Gerät, dazu die
+Sitzung davor (hilft nach Abstürzen). Anzeigen, kopieren oder teilen: **Mehr → Protokoll**. Es verlässt das Gerät nur, wenn man es teilt.
+
+Mit `?debug=1` schickt die App die Zeilen zusätzlich gebündelt an den Testserver. Das ist mehrfach begrenzt (höchstens 800 Zeilen je Sitzung,
+gleiche Zeilen in Folge werden zusammengefasst, Server rotiert `logs/app.log` bei 1 MB). Im Code: `dlog('Text')`, `dlog('Text', 'warn')`, `dlog('Text', 'error')`.
 
 Die App besteht aus statischen Dateien ohne Build-Schritt. Eingebundene Bibliotheken: siehe `vendor/README.md`.

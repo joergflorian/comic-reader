@@ -7,13 +7,13 @@
 import { openComic, UnsupportedComicError } from './archive.js';
 import { allComics, putComic, deleteComic, fileKey, requestPersistence } from './db.js';
 import { Reader } from './reader.js';
-import { dlog, now, ms } from './debug.js';
+import { dlog, now, ms, getLog, logStats, clearLog, debugOn, sessionId } from './debug.js';
 import { seriesOf } from './series.js';
 import { el } from './dom.js';
 import { icon } from './icons.js';
 import { BACKUP_NAME, BACKUP_RE, buildBackup, fingerprint, parseBackup, mergeBackup } from './backup.js';
 
-const BUILD = '21 (17.12.2026)';
+const BUILD = '22 (17.12.2026)';
 const $ = sel => document.querySelector(sel);
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -318,7 +318,7 @@ function card(c) {
     img.decoding = 'async';
     img.onerror = () => {                       // Bild nicht darstellbar: entfernen, beim nächsten Verbinden neu erzeugen
       img.remove();
-      if (c.coverData) { c.coverData = null; putComic(c).catch(() => {}); dlog(`Cover kaputt: ${c.name}`); }
+      if (c.coverData) { c.coverData = null; putComic(c).catch(() => {}); dlog(`Cover kaputt: ${c.name}`, 'warn'); }
     };
     img.src = c.coverData;
     cover.append(img);
@@ -568,7 +568,8 @@ function openGearPop(anchor = $('#settingsBtn')) {
     mitem('upload', 'Sicherung einspielen', () => { closeLpop(); $('#backupPicker').click(); }),
     el('div', { class: 'msep' }),
     mitem('circle-question-mark', 'Hilfe', () => { closeLpop(); openHelp(); }),
-    el('p', { class: 'muted small ver' }, 'Version ' + BUILD),
+    mitem('file-text', 'Protokoll', () => { closeLpop(); openLog(); }, (n => n ? `${n} Fehler` : '')(logStats().error)),
+    el('p', { class: 'muted small ver' }, 'Version ' + BUILD + (debugOn ? ' · Debug' : '')),
   ]);
 }
 
@@ -618,6 +619,35 @@ function openHelp() {
 const saveCollapsed = () => localStorage.setItem('cr.collapsed', JSON.stringify([...collapsed]));
 function groupKeys() {
   return isGrouped() ? [...groupComics(visibleComics(), state.group).map(([n]) => state.group + ':' + n)] : [];
+}
+
+// ---------------------------------------------------------------- Protokoll anzeigen, kopieren, teilen
+function logText(which) {
+  const head = [`Comic Reader ${BUILD}`, navigator.userAgent, `${innerWidth}x${innerHeight}, ${navigator.standalone ? 'Home-Bildschirm' : 'Browser'}`,
+    `Sitzung ${sessionId} (${which === 'previous' ? 'vorherige' : 'diese'}), ${new Date().toLocaleString('de-DE')}`, ''];
+  return head.concat(getLog(which)).join('\n');
+}
+function openLog(which = 'current') {
+  const st = logStats(which), lines = getLog(which);
+  const box = el('pre', { class: 'logbox', tabindex: '0' }, lines.slice(-250).join('\n') || '(leer)');
+  const act = (name, label, fn, cls = '') => el('button', { class: 'btn ' + cls, type: 'button', onclick: fn }, icon(name), label);
+  openSheet('Protokoll',
+    segRow('Sitzung', which, [['current', 'Diese'], ['previous', 'Vorherige']], v => openLog(v)),
+    el('p', { class: 'muted small' }, `${st.lines} Zeilen, ${st.warn} Warnungen, ${st.error} Fehler. Es bleibt auf diesem Gerät, solange du es nicht teilst. Dateinamen deiner Comics können darin vorkommen.`),
+    box,
+    el('div', { class: 'row two' },
+      act('files', 'Kopieren', async () => {
+        try { await navigator.clipboard.writeText(logText(which)); toast('Protokoll kopiert.'); } catch { toast('Kopieren ging nicht. Nutze „Teilen“.', { error: true }); }
+      }),
+      act('upload', 'Teilen', async () => {
+        const file = new File([logText(which)], 'comicreader-protokoll.txt', { type: 'text/plain' });
+        try {
+          if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file], title: 'Comic-Reader Protokoll' });
+          else { const a = el('a', { href: URL.createObjectURL(file), download: file.name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); }
+        } catch (e) { if (!e || e.name !== 'AbortError') toast('Teilen ging nicht: ' + ((e && e.message) || e), { error: true }); }
+      }),
+      act('x', 'Leeren', () => { clearLog(); openLog(which); }, 'danger')));
+  box.scrollTop = box.scrollHeight;
 }
 
 // Dateien, die nicht importiert werden konnten (z. B. solide RAR-Archive), bleiben dauerhaft einsehbar
@@ -690,7 +720,7 @@ async function backfillMeta() {
         if (!rec.metaChecked) applyMeta(rec, await comic.readMeta());
         if (!rec.coverData) rec.coverData = await makeCoverData(await comic.getPage(0));
       } finally { await comic.close(); }
-    } catch (e) { dlog(`Nachbearbeiten-Fehler: ${rec.name}: ${(e && e.message) || e}`); }
+    } catch (e) { dlog(`Nachbearbeiten-Fehler: ${rec.name}: ${(e && e.message) || e}`, 'warn'); }
     rec.metaChecked = true;
     await putComic(rec).catch(() => {});
     if (!(i % 10)) render();
@@ -727,7 +757,7 @@ async function acquireWakeLock() {
     wakeLock = await navigator.wakeLock.request('screen');
     wakeLock.addEventListener('release', () => { wakeLock = null; });
     dlog('Bildschirm bleibt an (Wake Lock)');
-  } catch (e) { dlog('Wake Lock nicht möglich: ' + ((e && e.message) || e)); }
+  } catch (e) { dlog('Wake Lock nicht möglich: ' + ((e && e.message) || e), 'warn'); }
 }
 function releaseWakeLock() { if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; } }
 
@@ -779,7 +809,7 @@ async function handleFiles(files) {
       } catch (e) {
         handles.delete(key);
         const reason = e instanceof UnsupportedComicError ? e.message : (e && e.message) || String(e);
-        dlog(`Import-Fehler: ${file.name} (${(file.size / 1048576).toFixed(0)} MB): ${(e && e.name) || ''} ${reason}`);
+        dlog(`Import-Fehler: ${file.name} (${(file.size / 1048576).toFixed(0)} MB): ${(e && e.name) || ''} ${reason}`, 'warn');
         errors.push(`${file.name}: ${reason}`);
         addProblem(file, reason);
       }
@@ -936,8 +966,6 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) flushProgress();
   else if (importing) acquireWakeLock();              // Wake Lock wird beim Verlassen der App freigegeben
 });
-addEventListener('error', e => dlog('Fehler: ' + e.message));
-addEventListener('unhandledrejection', e => dlog('Promise-Fehler: ' + ((e.reason && e.reason.message) || e.reason)));
 
 // ---------------------------------------------------------------- Start
 initHeader();
@@ -962,6 +990,7 @@ comics = await allComics();
 await migrateCovers();
 render();
 $('#version').textContent = 'Version ' + BUILD;
+dlog(`Start: Version ${BUILD} · ${navigator.standalone ? 'Home-Bildschirm' : 'Browser'} · ${innerWidth}×${innerHeight} · Ordnerwahl ${FOLDER_PICK ? 'ja' : 'nein'} · ${comics.length} Comics · ${navigator.userAgent}`);
 
 // Offline-Fähigkeit: nur über HTTPS (oder mit ?sw=1 lokal), damit lokale Entwicklung nicht gecacht wird
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || new URLSearchParams(location.search).has('sw'))) {
