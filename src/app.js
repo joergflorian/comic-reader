@@ -227,7 +227,7 @@ const GROUPINGS = {
   series: { label: 'Nach Serie', of: seriesName, key: groupKey, last: [SINGLES], inner: 'name', singles: true },
   status: { label: 'Nach Lesestatus', of: c => isRead(c) ? 'Gelesen' : c.lastRead ? 'Angefangen' : 'Ungelesen', order: STATUS_ORDER },
   format: { label: 'Nach Format', of: c => formatLabel(c.format) },
-  letter: { label: 'Nach Anfangsbuchstabe', of: c => { const ch = c.title.trim().charAt(0).toUpperCase(); return /[A-Z]/.test(ch) ? ch : '#'; }, last: ['#'] },
+  letter: { label: 'Nach A–Z', of: c => { const ch = c.title.trim().charAt(0).toUpperCase(); return /[A-Z]/.test(ch) ? ch : '#'; }, last: ['#'] },
 };
 
 function isGrouped() { return state.group in GROUPINGS && (state.group !== 'folder' || comics.some(c => c.folder)); }
@@ -650,24 +650,24 @@ function viewGroups() {
   const pick = (key, store) => v => { state[key] = v; localStorage.setItem(store, v); render(); };
   const sq = (v, name, px) => [v, name, 'rectangle-vertical', px];
   return [
-    { id: 'view', name: 'Ansicht', value: state.view, set: pick('view', 'cr.view'),
+    { id: 'view', name: 'Ansicht', short: 'Ansicht', value: state.view, set: pick('view', 'cr.view'),
       opts: [['grid', 'Raster', 'layout-grid'], ['list', 'Liste', 'list']] },
-    { id: 'size', name: 'Größe', value: state.size, set: pick('size', 'cr.size'),
+    { id: 'size', name: 'Größe', short: 'Größe', value: state.size, set: pick('size', 'cr.size'),
       opts: [sq('xs', 'Winzig', 11), sq('s', 'Klein', 14), sq('m', 'Mittel', 17), sq('l', 'Groß', 21)] },
-    { id: 'sort', name: 'Sortieren', value: state.sort, set: pick('sort', 'cr.sort'),
+    { id: 'sort', name: 'Sortieren', short: 'Sortieren', value: state.sort, set: pick('sort', 'cr.sort'),
       opts: [['recent', 'Zuletzt gelesen', 'history'], ['name', 'Name A–Z', 'arrow-down-a-z'], ['added', 'Hinzugefügt', 'calendar-plus']] },
-    { id: 'group', name: 'Gruppieren', value: state.group, set: pick('group', 'cr.group'),
-      opts: [['none', 'Keine Gruppen', 'ban'], ['folder', 'Nach Ordner', 'folder'], ['series', 'Nach Serie', 'library'], ['status', 'Nach Status', 'circle-check'], ['format', 'Nach Format', 'file-text'], ['letter', 'Nach Anfangsbuchstabe', 'a-large-small']] },
-    { id: 'read', name: 'Gelesene Comics', value: state.readMode, set: v => setReadMode(v),
+    { id: 'group', name: 'Gruppieren', short: 'Gruppieren', value: state.group, set: pick('group', 'cr.group'),
+      opts: [['none', 'Keine Gruppen', 'ban'], ['folder', 'Nach Ordner', 'folder'], ['series', 'Nach Serie', 'library'], ['status', 'Nach Status', 'circle-check'], ['format', 'Nach Format', 'file-text'], ['letter', 'Nach A–Z', 'a-large-small']] },
+    { id: 'read', name: 'Gelesene Comics', short: 'Gelesene', value: state.readMode, set: v => setReadMode(v),
       opts: [['show', 'Zeigen', 'eye'], ['dim', 'Abdunkeln', 'contrast'], ['hide', 'Ausblenden', 'eye-off']] },
-    { id: 'theme', name: 'Erscheinungsbild', value: themeMode(), set: v => { localStorage.setItem('cr.theme', v); applyTheme(); },
-      opts: [['system', 'System (wie das iPad)', 'monitor-smartphone'], ['light', 'Hell', 'sun'], ['dark', 'Dunkel', 'moon']] },
+    { id: 'theme', name: 'Erscheinungsbild', short: 'Aussehen', value: themeMode(), set: v => { localStorage.setItem('cr.theme', v); applyTheme(); },
+      opts: [['system', 'System', 'monitor-smartphone'], ['light', 'Hell', 'sun'], ['dark', 'Dunkel', 'moon']] },
   ];
 }
 
-function vbtn(ic, label, px, onclick, cls = '') {
-  const b = el('button', { class: 'vb ' + cls, type: 'button', title: label, 'aria-label': label, onclick }, icon(ic));
-  if (px) { const svg = b.firstChild; svg.style.width = svg.style.height = px + 'px'; }
+function vbtn(ic, label, px, onclick, cls = '', text = '') {
+  const b = el('button', { class: 'vb ' + cls, type: 'button', title: label, 'aria-label': label, onclick }, icon(ic), text ? el('span', {}, text) : null);
+  if (px) { const svg = b.firstChild; svg.style.width = svg.style.height = px + 'px'; svg.style.margin = `0 ${(22 - px) / 2}px`; }   // gleiche Breite, damit der Text bündig steht
   return b;
 }
 
@@ -675,20 +675,22 @@ function fillStrip() {
   const strip = $('.vstrip');
   if (!strip) return;
   const kids = [];
+  let flyFor = null;
   for (const g of viewGroups()) {
     const cur = g.opts.find(o => o[0] === g.value) || g.opts[0];
     const open = viewSub === g.id;
-    const main = vbtn(cur[2], `${g.name}: ${cur[1]}`, cur[3], () => { viewSub = open ? null : g.id; fillStrip(); }, open ? 'act' : '');
+    const main = vbtn(cur[2], `${g.name}: ${cur[1]}`, cur[3], () => { viewSub = open ? null : g.id; fillStrip(); }, open ? 'act' : '', g.short);
     main.setAttribute('aria-expanded', String(open));
     const wrap = el('div', { class: 'vwrap' }, main);
     if (open) {
       const fly = el('div', { class: 'vfly', role: 'group', 'aria-label': g.name });
       for (const [v, name, ic, px] of g.opts) {
-        const b = vbtn(ic, name, px, () => { g.set(v); fillStrip(); }, v === g.value ? 'on' : '');
+        const b = vbtn(ic, name, px, () => { g.set(v); fillStrip(); }, v === g.value ? 'on' : '', name);
         b.setAttribute('aria-pressed', String(v === g.value));
         fly.append(b);
       }
       wrap.append(fly);
+      flyFor = [main, fly];
     }
     kids.push(wrap);
   }
@@ -696,9 +698,19 @@ function fillStrip() {
     const anyOpen = groupKeys().some(k => !collapsed.has(k));
     kids.push(el('div', { class: 'vsep' }),
       vbtn(anyOpen ? 'chevrons-down-up' : 'chevrons-up-down', anyOpen ? 'Alle Gruppen einklappen' : 'Alle Gruppen ausklappen',
-        0, () => { if (anyOpen) for (const k of groupKeys()) collapsed.add(k); else collapsed.clear(); saveCollapsed(); render(); fillStrip(); }));
+        0, () => { if (anyOpen) for (const k of groupKeys()) collapsed.add(k); else collapsed.clear(); saveCollapsed(); render(); fillStrip(); }, '', anyOpen ? 'Einklappen' : 'Ausklappen'));
   }
   strip.replaceChildren(...kids);
+  if (flyFor) placeFly(...flyFor);
+}
+
+// Untermenü auf Höhe des Knopfs, aber vollständig im Bild; der Pfeil zeigt auf den Knopf
+function placeFly(main, fly) {
+  const m = main.getBoundingClientRect(), h = fly.offsetHeight, wrapTop = m.top;
+  let top = m.top + m.height / 2 - h / 2;
+  top = Math.max(8, Math.min(top, innerHeight - h - 8));
+  fly.style.top = (top - wrapTop) + 'px';
+  fly.style.setProperty('--ay', (m.top + m.height / 2 - top - 6) + 'px');
 }
 
 function openViewPop(anchor = $('#viewBtn')) {
@@ -797,7 +809,7 @@ function openHelp() {
       part('Bibliothek',
         ['Weiterlesen:', 'oben das zuletzt gelesene Comic groß, daneben weitere angefangene (eines pro Serie). „Alle ›“ zeigt alle angefangenen.'],
         ['Filter und Suche:', 'Alle, Ungelesen, Angefangen, Gelesen. „Neu“ erscheint, wenn beim Ordner-Verbinden neue Comics dazugekommen sind (bis du sie öffnest oder unter Mehr die Markierung entfernst). Die Lupe sucht in Titel, Dateiname, Serie und Ordner.'],
-        ['Darstellung (Regler-Symbol):', 'Schmale Symbolleiste: das Symbol zeigt die aktuelle Wahl, Antippen klappt links die Möglichkeiten auf. Raster oder Liste, Größe von Winzig bis Groß (auch in der Liste), Sortierung, Gruppieren nach Ordner, Serie, Status, Format oder A–Z, gelesene Comics zeigen, abdunkeln oder ausblenden, Erscheinungsbild (System, Hell oder Dunkel; der Reader bleibt immer dunkel), alle Gruppen ein- oder ausklappen.'],
+        ['Darstellung (Regler-Symbol):', 'Schmale Leiste: das Symbol zeigt die aktuelle Wahl, Antippen klappt links eine Liste mit den Möglichkeiten auf. Raster oder Liste, Größe von Winzig bis Groß (auch in der Liste), Sortierung, Gruppieren nach Ordner, Serie, Status, Format oder A–Z, gelesene Comics zeigen, abdunkeln oder ausblenden, Erscheinungsbild (System, Hell oder Dunkel; der Reader bleibt immer dunkel), alle Gruppen ein- oder ausklappen.'],
         ['Gruppen:', 'Kopfzeile antippen klappt sie auf oder zu. Der Doppelhaken markiert die ganze Gruppe als gelesen oder ungelesen.'],
         ['Auswählen (Häkchen-Symbol):', 'mehrere Comics antippen, dann Gelesen, Ungelesen, Serie oder Entfernen.'],
         ['Einzelnes Comic:', '„⋯“ auf der Karte oder lang drücken: gelesen/ungelesen, Lesefortschritt zurücksetzen, Serie ändern, aus der Bibliothek entfernen (die Datei bleibt unverändert).']),

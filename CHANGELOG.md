@@ -1,5 +1,10 @@
 # Änderungen
 
+## 1.0.37 RC (2026-12-17)
+
+- Darstellungs-Menü verständlicher: Die Leiste ist jetzt beschriftet (Ansicht, Größe, Sortieren, Gruppieren, Gelesene, Aussehen). Das Untermenü links ist eine Textliste mit Symbol und ausgeschriebenem Namen, die gewählte Zeile ist hervorgehoben; es bleibt immer vollständig im Bild
+- Doku und Hilfe angepasst
+
 ## 1.0.36 RC (2026-12-17)
 
 - Neues Darstellungs-Menü: schmale Symbolleiste, das Symbol zeigt die aktuelle Wahl, das Untermenü klappt nach links auf (auch auf dem Handy am rechten Rand). Knöpfe 44 px, Namen als Tooltip und für Bildschirmleser

@@ -53,7 +53,7 @@ Oben steht das **zuletzt gelesene Comic groß** mit Cover, Titel, Seite und Fort
 
 ### Darstellung (Regler-Symbol)
 
-Das Menü ist eine schmale Symbolleiste unter dem Knopf. Das Symbol jedes Knopfs zeigt die aktuelle Wahl. Antippen klappt links daneben die Möglichkeiten auf; eine Auswahl wirkt sofort und lässt das Untermenü offen. Zum nächsten Punkt einfach dessen Symbol antippen, neben das Menü tippen oder Esc schließt alles. Der Name jedes Knopfs steht als Hinweis da (Maus ruhen lassen) und wird von Bildschirmlesern vorgelesen.
+Das Menü ist eine schmale, beschriftete Leiste unter dem Knopf. Das Symbol jedes Knopfs zeigt die aktuelle Wahl, darunter steht der Name der Einstellung. Antippen klappt links daneben eine Liste mit den Möglichkeiten (Symbol und Text) auf; eine Auswahl wirkt sofort und lässt das Untermenü offen. Zum nächsten Punkt einfach dessen Symbol antippen, neben das Menü tippen oder Esc schließt alles. Bildschirmleser lesen Einstellung und aktuelle Wahl vor.
 
 | Knopf | Möglichkeiten |
 |---|---|
