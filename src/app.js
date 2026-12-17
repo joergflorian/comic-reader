@@ -12,7 +12,7 @@ import { seriesOf } from './series.js';
 import { el } from './dom.js';
 import { icon } from './icons.js';
 
-const BUILD = '16 (17.12.2026)';
+const BUILD = '17 (17.12.2026)';
 const $ = sel => document.querySelector(sel);
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -235,7 +235,7 @@ function render() {
   $('#empty').hidden = comics.length > 0;
   renderFilters();
   renderHeader();
-  renderBanner();
+  renderInfobar();
   renderSelbar();
 }
 
@@ -347,22 +347,19 @@ function openCardMenu(c) {
 }
 
 // ---------------------------------------------------------------- Banner, Auswahlmodus, Ansicht, Probleme
-function renderBanner() {
-  const banner = $('#banner');
+function renderInfobar() {
+  const bar = $('#infobar');
   const unlinked = comics.filter(c => !handles.has(c.key)).length;
-  if (!comics.length || !unlinked) { banner.hidden = true; return; }
-  const folder = localStorage.getItem('cr.folder');
+  if (!comics.length || !unlinked) { bar.hidden = true; return; }
   const total = comics.length, linked = total - unlinked;
-  let text;
-  if (!FOLDER_PICK) text = `${unlinked} Comics sind noch nicht mit ihrer Datei verbunden. Wähle die Dateien aus.`;
-  else if (!linked) text = folder
-    ? `Zum Lesen den Ordner „${folder}“ einmal wählen. Alle Comics werden sofort verbunden, ohne etwas zu kopieren.`
-    : 'Zum Lesen den Comic-Ordner einmal wählen. Alle Comics werden sofort verbunden, ohne etwas zu kopieren.';
-  else text = `${linked} von ${total} Comics verbunden. Wähle den Ordner erneut für die restlichen ${unlinked}.`;
-  banner.hidden = false;
-  banner.replaceChildren(el('p', {}, text),
-    el('button', { class: 'btn primary', type: 'button', onclick: () => pick(FOLDER_PICK ? 'folder' : 'files', 'Alle verbinden') },
-      FOLDER_PICK ? 'Ordner wählen' : 'Dateien verbinden'));
+  const folder = localStorage.getItem('cr.folder');
+  const text = !FOLDER_PICK ? `${unlinked} Comics nicht verbunden`
+    : !linked ? `Nicht verbunden${folder ? ` · Ordner „${folder}“` : ''}`
+    : `${linked} von ${total} verbunden`;
+  bar.hidden = false;
+  bar.replaceChildren(el('span', { class: 'dot', 'aria-hidden': 'true' }), el('span', {}, text),
+    el('strong', {}, FOLDER_PICK ? 'Ordner wählen' : 'Dateien wählen'), icon('chevron-right'));
+  bar.onclick = () => pick(FOLDER_PICK ? 'folder' : 'files', 'Infoleiste: verbinden');   // synchron aus dem Tippen
 }
 
 function pick(kind, why) {                                  // muss synchron aus einem Tippen aufgerufen werden
@@ -383,30 +380,13 @@ function openAddMenu() {
 let resumeKey = null;
 const setIcon = (sel, name) => $(sel).replaceChildren(icon(name));
 
-function openMoreMenu() {
-  const problems = getProblems();
-  openSheet('Menü',
-    choice('Ansicht und Sortierung', 'Gruppieren, sortieren, Kartengröße', openViewSheet),
-    choice(state.hideRead ? 'Gelesene einblenden' : 'Gelesene ausblenden', 'Gelesene Comics aus der Liste nehmen oder wieder zeigen', () => { closeSheet(); setHideRead(!state.hideRead); }),
-    choice('Comics auswählen', 'Mehrere auf einmal als gelesen markieren oder entfernen', startSelect),
-    choice(FOLDER_PICK ? 'Ordner neu verbinden' : 'Dateien verbinden', 'Nach einem Neustart nötig, damit die Comics lesbar sind', () => { closeSheet(); pick(FOLDER_PICK ? 'folder' : 'files', 'Menü: verbinden'); }),
-    problems.length ? choice(`Nicht lesbare Dateien (${problems.length})`, 'Anzeigen, warum sie fehlen', openProblems) : null,
-    choice('Hilfe', 'Verbinden, Lesen, Gesten und wo die Daten liegen', openHelp));
-}
-
 function initHeader() {
-  setIcon('#searchBtn', 'search'); setIcon('#viewBtn', 'arrow-up-down'); setIcon('#selectBtn', 'square-check-big');
-  setIcon('#addBtn', 'plus'); setIcon('#moreBtn', 'ellipsis');
-  $('#viewBtn').addEventListener('click', openViewSheet);
+  setIcon('#searchBtn', 'search'); setIcon('#selectBtn', 'square-check-big');
+  setIcon('#addBtn', 'plus'); setIcon('#settingsBtn', 'settings');
+  $('#settingsBtn').addEventListener('click', openViewSheet);
   $('#hideBtn').addEventListener('click', () => setHideRead(!state.hideRead));
   $('#selectBtn').addEventListener('click', () => { if (state.select) endSelect(); else startSelect(); });
-  $('#moreBtn').addEventListener('click', openMoreMenu);
   $('#resumeBtn').addEventListener('click', () => { if (resumeKey) openFromLibrary(resumeKey); });
-  $('#linkBtn').addEventListener('click', () => {
-    const open = comics.filter(c => !handles.has(c.key)).length;
-    if (open) pick(FOLDER_PICK ? 'folder' : 'files', 'Status: verbinden');       // synchron aus dem Tippen, sonst blockt iOS den Dialog
-    else toast(`Alle ${comicsN(comics.length)} sind verbunden.`);
-  });
   // Schmal: die Suche ist ein Symbol, das sich zum Feld aufklappt
   const box = $('#searchBox'), input = $('#search');
   $('#searchBtn').addEventListener('click', () => { box.classList.add('open'); input.focus(); });
@@ -419,7 +399,7 @@ function renderHeader() {
   const rb = $('#resumeBtn');
   rb.hidden = !reading;
   if (reading) {
-    rb.replaceChildren(icon('play'), el('span', { class: 'label' }, `Weiter · S. ${reading.page + 1}`));
+    rb.replaceChildren(icon('play'), el('span', { class: 'label' }, 'Weiter', el('span', { class: 'pg' }, ` · S. ${reading.page + 1}`)));
     rb.setAttribute('aria-label', `Weiterlesen: ${reading.title}, Seite ${reading.page + 1}`);
     rb.title = `Weiterlesen: ${reading.title}`;
   }
@@ -428,13 +408,6 @@ function renderHeader() {
   hb.setAttribute('aria-pressed', String(state.hideRead));
   hb.setAttribute('aria-label', state.hideRead ? 'Gelesene einblenden' : 'Gelesene ausblenden');
   hb.title = hb.getAttribute('aria-label');
-  const total = comics.length, linked = comics.filter(c => handles.has(c.key)).length, all = linked === total;
-  const lb = $('#linkBtn');
-  lb.hidden = !total;
-  lb.className = all ? 'tool' : 'btn hot';
-  lb.replaceChildren(icon('folder-check'), ...(all ? [] : [el('span', {}, `${linked}/${total}`)]));
-  lb.setAttribute('aria-label', all ? `Alle ${total} Comics verbunden` : `${linked} von ${total} Comics verbunden, tippen zum Verbinden`);
-  lb.title = lb.getAttribute('aria-label');
   $('#selectBtn').setAttribute('aria-pressed', String(state.select));
 }
 
@@ -474,30 +447,25 @@ function setHideRead(on) {
 
 function openViewSheet() {
   const rebuild = () => { render(); openViewSheet(); };
-  const groupList = el('div', { class: 'chapters' }, ...Object.entries(GROUPINGS).map(([v, g]) =>
-    el('button', {
-      class: 'chapter', type: 'button', 'aria-pressed': String(state.group === v),
-      onclick: () => { state.group = v; localStorage.setItem('cr.group', v); rebuild(); },
-    }, el('span', {}, g.label), el('span', { class: 'tick' }, state.group === v ? '✓' : '')))
-    .concat(el('button', {
-      class: 'chapter', type: 'button', 'aria-pressed': String(state.group === 'none'),
-      onclick: () => { state.group = 'none'; localStorage.setItem('cr.group', 'none'); rebuild(); },
-    }, el('span', {}, 'Ohne Gruppen'), el('span', { class: 'tick' }, state.group === 'none' ? '✓' : ''))));
+  const shortGroup = { folder: 'Ordner', series: 'Serie', status: 'Status', format: 'Format', letter: 'A–Z', none: 'Keine' };
   const problems = getProblems();
-  openSheet('Ansicht',
+  const action = (name, label, fn, cls = '') => el('button', { class: 'btn ' + cls, type: 'button', onclick: fn }, icon(name), label);
+  openSheet('Einstellungen',
     segRow('Sortierung', state.sort, [['recent', 'Zuletzt gelesen'], ['name', 'Name'], ['added', 'Hinzugefügt']],
       v => { state.sort = v; localStorage.setItem('cr.sort', v); rebuild(); }),
-    el('div', { class: 'row' }, el('div', { class: 'label' }, 'Gruppierung'), groupList),
+    segRow('Gruppierung', state.group, [...Object.keys(GROUPINGS), 'none'].map(k => [k, shortGroup[k] || k]),
+      v => { state.group = v; localStorage.setItem('cr.group', v); rebuild(); }),
     segRow('Kartengröße', state.size, [['s', 'Klein'], ['m', 'Mittel'], ['l', 'Groß']],
       v => { state.size = v; localStorage.setItem('cr.size', v); rebuild(); }),
-    segRow('Gelesene Comics', state.hideRead ? 'hide' : 'show', [['show', 'Abgedunkelt anzeigen'], ['hide', 'Ausblenden']],
+    segRow('Gelesene', state.hideRead ? 'hide' : 'show', [['show', 'Abgedunkelt'], ['hide', 'Ausblenden']],
       v => { setHideRead(v === 'hide'); openViewSheet(); }),
-    isGrouped() ? el('div', { class: 'row two' },
-      el('button', { class: 'btn', type: 'button', onclick: () => { for (const k of groupKeys()) collapsed.add(k); saveCollapsed(); rebuild(); } }, 'Alle zuklappen'),
-      el('button', { class: 'btn', type: 'button', onclick: () => { collapsed.clear(); saveCollapsed(); rebuild(); } }, 'Alle aufklappen')) : null,
-    choice('Comics auswählen', 'Mehrere auf einmal als gelesen markieren oder entfernen', startSelect),
-    problems.length ? choice(`Nicht lesbare Dateien (${problems.length})`, 'Anzeigen, warum sie fehlen', openProblems) : null,
-    choice('Hilfe', 'Verbinden, Lesen, Gesten und wo die Daten liegen', openHelp));
+    el('div', { class: 'actions' },
+      isGrouped() ? action('chevrons-down-up', 'Alle zuklappen', () => { for (const k of groupKeys()) collapsed.add(k); saveCollapsed(); rebuild(); }) : null,
+      isGrouped() ? action('chevrons-up-down', 'Alle aufklappen', () => { collapsed.clear(); saveCollapsed(); rebuild(); }) : null,
+      action('square-check-big', 'Auswählen', startSelect),
+      action('folder-check', FOLDER_PICK ? 'Ordner neu verbinden' : 'Dateien verbinden', () => { closeSheet(); pick(FOLDER_PICK ? 'folder' : 'files', 'Einstellungen: verbinden'); }),
+      problems.length ? action('triangle-alert', `Nicht lesbar (${problems.length})`, openProblems) : null,
+      action('circle-question-mark', 'Hilfe', openHelp)));
 }
 
 function openHelp() {

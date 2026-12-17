@@ -17,28 +17,25 @@
 <body>
 
 <section id="library" class="library">
+  <button id="infobar" class="infobar" type="button" hidden></button>
   <header class="lib-head">
     <h1>Comics</h1>
+    <div id="filters" class="seg filters" role="group" aria-label="Filter" hidden></div>
     <div id="searchBox" class="lib-search">
       <button id="searchBtn" class="tool" type="button" aria-label="Suchen" title="Suchen"></button>
       <input id="search" type="search" placeholder="Suchen" aria-label="Comics durchsuchen" autocomplete="off">
     </div>
     <button id="resumeBtn" class="btn resume" type="button" hidden></button>
-    <button id="viewBtn" class="tool wide" type="button" aria-label="Ansicht und Sortierung" title="Ansicht und Sortierung"></button>
     <button id="hideBtn" class="tool wide" type="button" aria-label="Gelesene ausblenden" title="Gelesene ausblenden"></button>
     <button id="selectBtn" class="tool wide" type="button" aria-label="Comics auswählen" title="Comics auswählen"></button>
-    <button id="linkBtn" class="btn" type="button" hidden></button>
+    <button id="settingsBtn" class="tool" type="button" aria-label="Einstellungen" title="Einstellungen"></button>
     <button id="addBtn" class="tool add" type="button" aria-label="Comics hinzufügen" title="Comics hinzufügen"></button>
-    <button id="moreBtn" class="tool" type="button" aria-label="Menü" title="Menü"></button>
   </header>
-
-  <div id="filters" class="seg filters" role="group" aria-label="Filter" hidden></div>
 
   <div id="progress" class="progress-bar" role="status" aria-live="polite" hidden>
     <div class="progress-text"></div>
     <progress max="1" value="0"></progress>
   </div>
-  <div id="banner" class="banner" hidden></div>
   <div id="grid" class="groups"></div>
 
   <div id="empty" class="empty" hidden>

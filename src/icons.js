@@ -24,6 +24,10 @@ const PATHS = {
   'play': '<path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" />',
   'plus': '<path d="M5 12h14" /> <path d="M12 5v14" />',
   'ellipsis': '<circle cx="12" cy="12" r="1" /> <circle cx="19" cy="12" r="1" /> <circle cx="5" cy="12" r="1" />',
+  'chevron-right': '<path d="m9 18 6-6-6-6" />',
+  'chevrons-down-up': '<path d="m7 20 5-5 5 5" /> <path d="m7 4 5 5 5-5" />',
+  'chevrons-up-down': '<path d="m7 15 5 5 5-5" /> <path d="m7 9 5-5 5 5" />',
+  'triangle-alert': '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" />',
   'x': '<path d="M18 6 6 18" /> <path d="m6 6 12 12" />',
 };
 

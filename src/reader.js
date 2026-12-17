@@ -131,6 +131,7 @@ export class Reader {
       trim: iconBtn('crop', 'Ränder automatisch abschneiden', () => this.toggleSetting('trim', v => v ? 'Ränder: wie im Original' : 'Ränder werden abgeschnitten')),
       rtl: iconBtn('arrow-left-right', 'Leserichtung Rechts → Links', () => this.toggleSetting('rtl', v => v ? 'Leserichtung: Links → Rechts' : 'Leserichtung: Rechts → Links')),
       spread: iconBtn('book-open', 'Doppelseite im Querformat', () => this.toggleSpread()),
+      settings: iconBtn('settings', 'Einstellungen', () => this.toggleSheet(true)),
       chapters: iconBtn('list', 'Kapitel', () => { this.toggleSheet(true); const c = this.sheetBody.querySelector('.chapters'); if (c) c.scrollIntoView({ block: 'nearest' }); }),
     };
     this.toolRow = el('div', { class: 'tools' }, ...Object.values(this.tools));
@@ -240,9 +241,9 @@ export class Reader {
     this.sheetBody.replaceChildren(
       el('div', { class: 'sheet-head' }, el('h2', {}, 'Ansicht'), el('button', { class: 'btn', onclick: () => this.toggleSheet(false) }, 'Fertig')),
       seg('Doppelseite', 'spread', [['off', 'Aus'], ['auto', 'Automatisch'], ['on', 'Immer']]),
-      seg('Leserichtung (gilt für diese Serie)', 'rtl', [[false, 'Links → Rechts'], [true, 'Rechts → Links (Manga)']]),
-      seg('Anpassen (gilt für diese Serie)', 'fit', [['page', 'Ganze Seite'], ['fill', 'Füllen (leicht gestreckt)'], ['width', 'Breite']]),
-      seg('Ränder', 'trim', [[false, 'Original'], [true, 'Automatisch abschneiden']]),
+      seg('Richtung (Serie)', 'rtl', [[false, 'Links → Rechts'], [true, 'Rechts → Links']]),
+      seg('Anpassen (Serie)', 'fit', [['page', 'Ganze Seite'], ['fill', 'Füllen'], ['width', 'Breite']]),
+      seg('Ränder', 'trim', [[false, 'Original'], [true, 'Abschneiden']]),
     );
     this.sheetBody.append(el('button', { class: 'btn', type: 'button', onclick: () => { this.toggleSheet(false); this.showHelp(); } }, 'Hilfe zur Bedienung'));
     const chapters = this.comic.chapters || [];
