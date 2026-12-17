@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Comic Reader</title>
+<meta name="theme-color" content="#101114">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Comics">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<section id="library" class="library">
+  <header class="lib-head">
+    <h1>Comics</h1>
+    <input id="search" type="search" placeholder="Suchen" aria-label="Comics durchsuchen" autocomplete="off">
+    <label class="sort"><span class="sr">Sortierung</span>
+      <select id="sort">
+        <option value="recent">Zuletzt gelesen</option>
+        <option value="name">Name</option>
+        <option value="added">Zuletzt hinzugefügt</option>
+      </select>
+    </label>
+    <button id="add" class="btn primary" type="button">Comics hinzufügen</button>
+  </header>
+
+  <div id="banner" class="banner" hidden></div>
+  <div id="grid" class="grid"></div>
+
+  <div id="empty" class="empty" hidden>
+    <h2>Noch keine Comics</h2>
+    <p>Tippe auf „Comics hinzufügen“ und wähle CBZ-, CBR-, ZIP- oder PDF-Dateien aus der Dateien-App, auch aus iCloud Drive.</p>
+    <p class="muted">Die Dateien werden nicht kopiert. Die App liest nur die Seiten, die du gerade ansiehst. Nach einem Neustart tippst du ein Comic an und wählst die Datei erneut, denn Safari darf sich den Zugriff auf iCloud nicht dauerhaft merken.</p>
+  </div>
+</section>
+
+<section id="reader" hidden></section>
+
+<input id="picker" type="file" multiple hidden
+       accept=".cbz,.cbr,.zip,.rar,.pdf,application/pdf,application/zip,application/vnd.comicbook+zip,application/vnd.comicbook-rar,application/x-rar-compressed">
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="vendor/zip.min.js"></script>
+<script type="module" src="src/app.js"></script>
+</body>
+</html>

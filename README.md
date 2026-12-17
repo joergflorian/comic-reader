@@ -1,0 +1,39 @@
+# Comic Reader (PWA)
+
+Ein Comic-Reader für den Browser, gebaut für das iPad (Safari, "Zum Home-Bildschirm"). Er liest **CBZ, ZIP, CBR (RAR5) und PDF**
+auch bei sehr großen Dateien (1–2 GB), ohne sie zu kopieren: Es werden nur die Seiten gelesen, die gerade gebraucht werden.
+
+## Benutzen
+
+1. Die Adresse der App in Safari öffnen, dann **Teilen → Zum Home-Bildschirm**.
+2. **Comics hinzufügen** und Dateien in der Dateien-App wählen (auch aus iCloud Drive).
+3. Safari darf sich den Zugriff auf Dateien nicht dauerhaft merken. Nach einem Neustart ein Comic antippen und die Datei erneut wählen
+   (oder **Dateien verbinden** für alle auf einmal). Cover, Lesefortschritt und Einstellungen bleiben gespeichert.
+
+Gespeichert werden nur Metadaten, Cover und Lesefortschritt (IndexedDB), nie die Comic-Dateien selbst. Es gibt keinen Server, der Daten bekommt.
+
+## Funktionen
+
+- Tippen links/rechts, Wischen, Pinch-Zoom, Doppeltippen zum Zoomen
+- Doppelseite (automatisch im Querformat), Rechts-nach-links für Manga, Anpassung auf Seite oder Breite
+- Kapitelliste für Sammelbände (Unterordner im Archiv)
+- Bibliothek mit Cover, Suche und Sortierung
+
+## CBR-Hinweis
+
+CBR werden direkt im Browser entpackt, ohne die ganze Datei zu laden (nur nicht-solide RAR5-Archive). Das Entpacken läuft auf dem iPad mit
+etwa 3 MB/s, die Seiten werden deshalb im Hintergrund vorgeladen. Schneller und für alle RAR-Varianten geeignet ist das einmalige
+verlustfreie Umpacken in CBZ:
+
+```
+npm install
+node tools/cbr2cbz.mjs <datei.cbr | ordner> [--out <zielordner>] [--force]
+```
+
+## Entwicklung
+
+```
+python tools/devserver.py 8080     # statischer Server; mit ?debug=1 an der Adresse werden Zeitmessungen in logs/ gesammelt
+```
+
+Die App besteht aus statischen Dateien ohne Build-Schritt. Eingebundene Bibliotheken: siehe `vendor/README.md`.

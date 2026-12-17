@@ -1,0 +1,20 @@
+{
+  "name": "comicreader",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@zip.js/zip.js": "^2.27.0",
+    "libarchive.js": "^2.0.2",
+    "node-unrar-js": "^2.0.2",
+    "pdfjs-dist": "^6.5.438",
+    "yazl": "^3.3.1"
+  }
+}
