@@ -51,6 +51,7 @@ Damit erkennt die App eine Datei nach dem Neustart wieder, ohne die Datei lesen 
 | `cr.seriesPrefs` | Reader-Einstellungen je Serie (`rtl`, `fit`) |
 | `cr.folder` | Name des zuletzt gewählten Ordners (für die Infoleiste) |
 | `cr.view`, `cr.size`, `cr.sort`, `cr.group`, `cr.filter`, `cr.readMode` | Bibliotheks-Ansicht |
+| `cr.theme` | Erscheinungsbild: `system` (Vorgabe), `light` oder `dark`; Teil der Sicherung |
 | `cr.collapsed` | eingeklappte Gruppen |
 | `cr.dismissedMerges` | abgelehnte Zusammenführungs-Vorschläge |
 | `cr.problems` | nicht lesbare Dateien mit Grund (höchstens 200) |

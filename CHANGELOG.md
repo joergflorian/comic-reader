@@ -1,5 +1,12 @@
 # Änderungen
 
+## 1.0.36 RC (2026-12-17)
+
+- Neues Darstellungs-Menü: schmale Symbolleiste, das Symbol zeigt die aktuelle Wahl, das Untermenü klappt nach links auf (auch auf dem Handy am rechten Rand). Knöpfe 44 px, Namen als Tooltip und für Bildschirmleser
+- Größenstufen (Winzig bis Groß) gelten jetzt auch in der Listenansicht
+- Erscheinungsbild: System (folgt dem iPad), Hell oder Dunkel. Das helle Design hält die Kopfleiste dunkel; der Reader bleibt immer dunkel
+- Dokumentation und Hilfe angepasst
+
 ## 1.0.35 RC (2026-12-17)
 
 - Update-Anzeige: gelber Punkt am Zahnrad, Zeile „Neue Version verfügbar“ mit Knopf „Aktualisieren“ (auch unter Mehr) und Chip „Update“ im Reader. Nach dem Neustart führt der Ordner-Dialog zum zuletzt geöffneten Comic auf dieselbe Seite zurück. Die App lädt nicht mehr ungefragt neu, wenn dabei die verbundenen Dateien verloren gingen

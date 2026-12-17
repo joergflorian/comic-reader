@@ -53,14 +53,19 @@ Oben steht das **zuletzt gelesene Comic groß** mit Cover, Titel, Seite und Fort
 
 ### Darstellung (Regler-Symbol)
 
-| Einstellung | Möglichkeiten |
+Das Menü ist eine schmale Symbolleiste unter dem Knopf. Das Symbol jedes Knopfs zeigt die aktuelle Wahl. Antippen klappt links daneben die Möglichkeiten auf; eine Auswahl wirkt sofort und lässt das Untermenü offen. Zum nächsten Punkt einfach dessen Symbol antippen, neben das Menü tippen oder Esc schließt alles. Der Name jedes Knopfs steht als Hinweis da (Maus ruhen lassen) und wird von Bildschirmlesern vorgelesen.
+
+| Knopf | Möglichkeiten |
 |---|---|
 | Ansicht | Raster oder Liste |
-| Kartengröße | Winzig, Klein, Mittel, Groß |
-| Sortieren nach | Zuletzt gelesen, Name, Hinzugefügt |
-| Gruppieren nach | Keine, Ordner, Serie, Status, Format, A–Z |
+| Größe | Winzig, Klein, Mittel, Groß (Karten im Raster, Umschlag und Schrift in der Liste) |
+| Sortieren | Zuletzt gelesen, Name A–Z, Hinzugefügt |
+| Gruppieren | Keine, Ordner, Serie, Status, Format, Anfangsbuchstabe |
 | Gelesene Comics | Zeigen, Abdunkeln, Ausblenden |
+| Erscheinungsbild | System (folgt dem iPad), Hell, Dunkel |
 | Alle Gruppen | ein- oder ausklappen |
+
+Im hellen Erscheinungsbild sind die Fläche und die Dialoge hell, die Kopfleiste mit den Infozeilen bleibt dunkel. Der **Reader ist immer dunkel**, damit das Lesen nicht blendet.
 
 ### Gruppen
 

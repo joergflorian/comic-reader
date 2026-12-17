@@ -468,7 +468,7 @@ function renderInfobar() {
 // ---------------------------------------------------------------- Sicherung (Index, Lesefortschritt, Einstellungen)
 // Safari darf nicht selbst in iCloud schreiben: Speichern braucht einen Tipp (Teilen-Blatt → "In Dateien sichern").
 // Einlesen läuft automatisch, sobald eine Sicherung im verbundenen Comic-Ordner liegt.
-const VIEW_KEYS = ['cr.sort', 'cr.group', 'cr.size', 'cr.readMode', 'cr.view'];
+const VIEW_KEYS = ['cr.sort', 'cr.group', 'cr.size', 'cr.readMode', 'cr.view', 'cr.theme'];
 function gatherPrefs() {
   let settings = null;
   try { settings = JSON.parse(localStorage.getItem('cr.settings') || 'null'); } catch { /* ignorieren */ }
@@ -485,10 +485,11 @@ function applyPrefs(p) {                                  // nur Lücken füllen
   if (added) localStorage.setItem(PREFS_KEY, JSON.stringify(mine));
   if (p.settings && !localStorage.getItem('cr.settings')) localStorage.setItem('cr.settings', JSON.stringify(p.settings));
   if (p.folder && !localStorage.getItem('cr.folder')) localStorage.setItem('cr.folder', p.folder);
-  const keys = { 'cr.sort': 'sort', 'cr.group': 'group', 'cr.size': 'size', 'cr.readMode': 'readMode', 'cr.view': 'view' };
+  const keys = { 'cr.sort': 'sort', 'cr.group': 'group', 'cr.size': 'size', 'cr.readMode': 'readMode', 'cr.view': 'view', 'cr.theme': 'theme' };
   for (const [k, v] of Object.entries(p.view || {})) {
     if (k in keys && localStorage.getItem(k) == null) { localStorage.setItem(k, v); state[keys[k]] = v; }
   }
+  applyTheme();
 }
 function currentBackup() { return buildBackup(comics, gatherPrefs()); }
 
@@ -630,30 +631,89 @@ addEventListener('keydown', e => { if (e.key === 'Escape' && lpopAnchor) closeLp
 const mitem = (name, label, onclick, value = '', cls = '') =>
   el('button', { class: 'mitem ' + cls, type: 'button', role: 'menuitem', onclick }, icon(name), el('span', {}, label), value ? el('span', { class: 'val' }, value) : null);
 
-function chipRow(label, value, options, onPick) {
-  const wrap = el('div', { class: 'chips', role: 'group', 'aria-label': label });
-  for (const [v, t] of options) wrap.append(el('button', { class: 'chip', type: 'button', 'aria-pressed': String(value === v), onclick: () => onPick(v) }, t));
-  return el('div', { class: 'row' }, el('div', { class: 'label' }, label), wrap);
+// Erscheinungsbild: System (folgt dem iPad), Hell oder Dunkel. Der Reader bleibt immer dunkel.
+const THEMES = ['system', 'light', 'dark'];
+const themeMode = () => { const t = localStorage.getItem('cr.theme'); return THEMES.includes(t) ? t : 'system'; };
+const media = window.matchMedia('(prefers-color-scheme: light)');
+function applyTheme() {
+  const m = themeMode();
+  const light = m === 'light' || (m === 'system' && media.matches);
+  if (light) document.documentElement.dataset.theme = 'light'; else delete document.documentElement.dataset.theme;
+}
+media.addEventListener('change', applyTheme);
+applyTheme();
+
+// Darstellung: schmale Symbolleiste unter dem Knopf, das Untermenü klappt nach links auf.
+// Das Symbol jedes Knopfs zeigt die aktuelle Wahl; Namen stehen als Tooltip und für Bildschirmleser.
+let viewSub = null;                       // id der gerade aufgeklappten Einstellung
+function viewGroups() {
+  const pick = (key, store) => v => { state[key] = v; localStorage.setItem(store, v); render(); };
+  const sq = (v, name, px) => [v, name, 'rectangle-vertical', px];
+  return [
+    { id: 'view', name: 'Ansicht', value: state.view, set: pick('view', 'cr.view'),
+      opts: [['grid', 'Raster', 'layout-grid'], ['list', 'Liste', 'list']] },
+    { id: 'size', name: 'Größe', value: state.size, set: pick('size', 'cr.size'),
+      opts: [sq('xs', 'Winzig', 11), sq('s', 'Klein', 14), sq('m', 'Mittel', 17), sq('l', 'Groß', 21)] },
+    { id: 'sort', name: 'Sortieren', value: state.sort, set: pick('sort', 'cr.sort'),
+      opts: [['recent', 'Zuletzt gelesen', 'history'], ['name', 'Name A–Z', 'arrow-down-a-z'], ['added', 'Hinzugefügt', 'calendar-plus']] },
+    { id: 'group', name: 'Gruppieren', value: state.group, set: pick('group', 'cr.group'),
+      opts: [['none', 'Keine Gruppen', 'ban'], ['folder', 'Nach Ordner', 'folder'], ['series', 'Nach Serie', 'library'], ['status', 'Nach Status', 'circle-check'], ['format', 'Nach Format', 'file-text'], ['letter', 'Nach Anfangsbuchstabe', 'a-large-small']] },
+    { id: 'read', name: 'Gelesene Comics', value: state.readMode, set: v => setReadMode(v),
+      opts: [['show', 'Zeigen', 'eye'], ['dim', 'Abdunkeln', 'contrast'], ['hide', 'Ausblenden', 'eye-off']] },
+    { id: 'theme', name: 'Erscheinungsbild', value: themeMode(), set: v => { localStorage.setItem('cr.theme', v); applyTheme(); },
+      opts: [['system', 'System (wie das iPad)', 'monitor-smartphone'], ['light', 'Hell', 'sun'], ['dark', 'Dunkel', 'moon']] },
+  ];
+}
+
+function vbtn(ic, label, px, onclick, cls = '') {
+  const b = el('button', { class: 'vb ' + cls, type: 'button', title: label, 'aria-label': label, onclick }, icon(ic));
+  if (px) { const svg = b.firstChild; svg.style.width = svg.style.height = px + 'px'; }
+  return b;
+}
+
+function fillStrip() {
+  const strip = $('.vstrip');
+  if (!strip) return;
+  const kids = [];
+  for (const g of viewGroups()) {
+    const cur = g.opts.find(o => o[0] === g.value) || g.opts[0];
+    const open = viewSub === g.id;
+    const main = vbtn(cur[2], `${g.name}: ${cur[1]}`, cur[3], () => { viewSub = open ? null : g.id; fillStrip(); }, open ? 'act' : '');
+    main.setAttribute('aria-expanded', String(open));
+    const wrap = el('div', { class: 'vwrap' }, main);
+    if (open) {
+      const fly = el('div', { class: 'vfly', role: 'group', 'aria-label': g.name });
+      for (const [v, name, ic, px] of g.opts) {
+        const b = vbtn(ic, name, px, () => { g.set(v); fillStrip(); }, v === g.value ? 'on' : '');
+        b.setAttribute('aria-pressed', String(v === g.value));
+        fly.append(b);
+      }
+      wrap.append(fly);
+    }
+    kids.push(wrap);
+  }
+  if (isGrouped()) {
+    const anyOpen = groupKeys().some(k => !collapsed.has(k));
+    kids.push(el('div', { class: 'vsep' }),
+      vbtn(anyOpen ? 'chevrons-down-up' : 'chevrons-up-down', anyOpen ? 'Alle Gruppen einklappen' : 'Alle Gruppen ausklappen',
+        0, () => { if (anyOpen) for (const k of groupKeys()) collapsed.add(k); else collapsed.clear(); saveCollapsed(); render(); fillStrip(); }));
+  }
+  strip.replaceChildren(...kids);
 }
 
 function openViewPop(anchor = $('#viewBtn')) {
-  const redo = () => { render(); openViewPop(anchor); };
-  const groupOptions = [['none', 'Keine'], ['folder', 'Ordner'], ['series', 'Serie'], ['status', 'Status'], ['format', 'Format'], ['letter', 'A–Z']];
-  const anyOpen = isGrouped() && groupKeys().some(k => !collapsed.has(k));
-  openLpop(anchor, 'view', [
-    segRow('Ansicht', state.view, [['grid', 'Raster'], ['list', 'Liste']],
-      v => { state.view = v; localStorage.setItem('cr.view', v); redo(); }),
-    state.view === 'grid' ? segRow('Kartengröße', state.size, [['xs', 'Winzig'], ['s', 'Klein'], ['m', 'Mittel'], ['l', 'Groß']],
-      v => { state.size = v; localStorage.setItem('cr.size', v); redo(); }) : null,
-    segRow('Sortieren nach', state.sort, [['recent', 'Zuletzt gelesen'], ['name', 'Name'], ['added', 'Hinzugefügt']],
-      v => { state.sort = v; localStorage.setItem('cr.sort', v); redo(); }),
-    chipRow('Gruppieren nach', state.group, groupOptions, v => { state.group = v; localStorage.setItem('cr.group', v); redo(); }),
-    segRow('Gelesene Comics', state.readMode, [['show', 'Zeigen'], ['dim', 'Abdunkeln'], ['hide', 'Ausblenden']],
-      v => { setReadMode(v); openViewPop(anchor); }),
-    isGrouped() ? el('div', { class: 'msep' }) : null,
-    isGrouped() ? mitem(anyOpen ? 'chevrons-down-up' : 'chevrons-up-down', anyOpen ? 'Alle Gruppen einklappen' : 'Alle Gruppen ausklappen',
-      () => { if (anyOpen) for (const k of groupKeys()) collapsed.add(k); else collapsed.clear(); saveCollapsed(); redo(); }) : null,
-  ]);
+  closeLpop();
+  viewSub = null;
+  const strip = el('div', { class: 'vstrip', role: 'toolbar', 'aria-label': 'Darstellung', 'aria-orientation': 'vertical' });
+  const back = el('div', { class: 'lpop-back vback', onclick: e => { if (e.target === back) closeLpop(); } }, strip);
+  document.body.append(back);
+  anchor.setAttribute('aria-expanded', 'true');
+  lpopAnchor = anchor;
+  const r = anchor.getBoundingClientRect();
+  strip.style.top = (r.bottom + 8) + 'px';
+  // Schmaler Bildschirm: am rechten Rand ausrichten, damit das Untermenü (bis 300 px) links noch Platz hat
+  strip.style.right = (innerWidth < 600 ? 10 : Math.max(12, innerWidth - r.right)) + 'px';
+  fillStrip();
 }
 
 function openGearPop(anchor = $('#settingsBtn')) {
@@ -737,7 +797,7 @@ function openHelp() {
       part('Bibliothek',
         ['Weiterlesen:', 'oben das zuletzt gelesene Comic groß, daneben weitere angefangene (eines pro Serie). „Alle ›“ zeigt alle angefangenen.'],
         ['Filter und Suche:', 'Alle, Ungelesen, Angefangen, Gelesen. „Neu“ erscheint, wenn beim Ordner-Verbinden neue Comics dazugekommen sind (bis du sie öffnest oder unter Mehr die Markierung entfernst). Die Lupe sucht in Titel, Dateiname, Serie und Ordner.'],
-        ['Darstellung (Regler-Symbol):', 'Raster oder Liste, Kartengröße von Winzig bis Groß, Sortierung, Gruppieren nach Ordner, Serie, Status, Format oder A–Z, gelesene Comics zeigen, abdunkeln oder ausblenden, alle Gruppen ein- oder ausklappen.'],
+        ['Darstellung (Regler-Symbol):', 'Schmale Symbolleiste: das Symbol zeigt die aktuelle Wahl, Antippen klappt links die Möglichkeiten auf. Raster oder Liste, Größe von Winzig bis Groß (auch in der Liste), Sortierung, Gruppieren nach Ordner, Serie, Status, Format oder A–Z, gelesene Comics zeigen, abdunkeln oder ausblenden, Erscheinungsbild (System, Hell oder Dunkel; der Reader bleibt immer dunkel), alle Gruppen ein- oder ausklappen.'],
         ['Gruppen:', 'Kopfzeile antippen klappt sie auf oder zu. Der Doppelhaken markiert die ganze Gruppe als gelesen oder ungelesen.'],
         ['Auswählen (Häkchen-Symbol):', 'mehrere Comics antippen, dann Gelesen, Ungelesen, Serie oder Entfernen.'],
         ['Einzelnes Comic:', '„⋯“ auf der Karte oder lang drücken: gelesen/ungelesen, Lesefortschritt zurücksetzen, Serie ändern, aus der Bibliothek entfernen (die Datei bleibt unverändert).']),

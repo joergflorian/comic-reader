@@ -15,6 +15,20 @@
   --safe-l: env(safe-area-inset-left, 0px);
 }
 
+/* Helles Erscheinungsbild ("Hybrid"): Fläche hell, Kopfleiste und Infozeilen bleiben dunkel. Der Reader ist immer dunkel. */
+:root[data-theme=light] {
+  color-scheme: light;
+  --bg: #f2f2f4; --surface: #ffffff; --surface-2: #e6e7eb; --line: #d3d5db;
+  --text: #1c1e23; --muted: #5d6470; --accent: #d08a00; --accent-ink: #1b1403; --danger: #c0392b;
+  --version: #8b909a;
+}
+:root[data-theme=light] .lib-top, :root[data-theme=light] .reader, :root[data-theme=light] .selbar {
+  color-scheme: dark;
+  --bg: #101114; --surface: #1a1c21; --surface-2: #23262d; --line: #2f333b;
+  --text: #eceef2; --muted: #98a0ad; --accent: #f2b53d; --accent-ink: #1b1403; --danger: #ff8a80;
+  color: var(--text);
+}
+
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); }
@@ -135,6 +149,28 @@ button, select, input { font: inherit; color: inherit; }
 .lpop .label { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
 .lpop .seg-btn { min-height: 38px; font-size: 14px; background: var(--surface); }
 .lpop .seg-btn[aria-pressed=true] { background: var(--accent); }
+/* Darstellung: Symbolleiste, Untermenü links daneben */
+.vstrip {
+  position: fixed; display: flex; flex-direction: column; gap: 4px; padding: 6px;
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 16px 40px rgba(0, 0, 0, .6);
+}
+.lpop-back.vback { background: transparent; }
+.vwrap { position: relative; }
+.vb {
+  width: 44px; height: 44px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--text); display: grid; place-items: center; cursor: pointer;
+}
+.vb .icon { width: 22px; height: 22px; }
+.vb.act { background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--accent); }
+.vb.on { background: var(--accent); color: var(--accent-ink); }
+.vsep { height: 1px; background: var(--line); margin: 2px 6px; }
+.vfly {
+  position: absolute; right: calc(100% + 12px); top: -1px; display: flex; gap: 4px; padding: 6px;
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 16px 40px rgba(0, 0, 0, .6);
+}
+.vfly::after {
+  content: ''; position: absolute; right: -6px; top: 16px; width: 10px; height: 10px; background: var(--surface-2);
+  border-top: 1px solid var(--line); border-right: 1px solid var(--line); transform: rotate(45deg);
+}
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip {
   min-height: 38px; padding: 0 14px; border-radius: 19px; border: 1px solid var(--line); background: var(--surface); font-size: 14px; cursor: pointer;
@@ -176,7 +212,7 @@ button, select, input { font: inherit; color: inherit; }
   display: grid; place-items: center; font-size: 14px; font-weight: 700;
   background: rgba(16, 17, 20, .85); color: var(--accent);
 }
-.check { width: 28px; height: 28px; border-radius: 14px; border: 2px solid var(--text); color: var(--accent-ink); background: rgba(16, 17, 20, .6); }
+.check { width: 28px; height: 28px; border-radius: 14px; border: 2px solid #eceef2; color: var(--accent-ink); background: rgba(16, 17, 20, .6); }
 .check.on { background: var(--accent); border-color: var(--accent); }
 .card-open { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 .new-badge {
@@ -195,7 +231,7 @@ button, select, input { font: inherit; color: inherit; }
 }
 .card-menu::before {
   content: "⋯"; position: absolute; width: 28px; height: 28px; border-radius: 14px; line-height: 24px; text-align: center;
-  background: rgba(16, 17, 20, .75); top: 4px; right: 4px;
+  background: rgba(16, 17, 20, .75); color: #eceef2; top: 4px; right: 4px;      /* liegt auf dem Cover: immer dunkle Scheibe, helles Symbol */
 }
 .card-menu { font-size: 0; }
 .card-menu::before { font-size: 18px; }
@@ -312,11 +348,11 @@ button, select, input { font: inherit; color: inherit; }
 
 /* Fortschritt beim Import */
 .progress-bar { position: sticky; top: calc(var(--top-h, 0px) + 6px); z-index: 5; margin: 0 0 12px; padding: 12px 14px; border-radius: 10px;
-  background: #1c1e24; border: 1px solid #34363f; }
+  background: var(--surface-2); border: 1px solid var(--line); }
 .progress-bar .progress-text { font-size: 15px; margin-bottom: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .progress-bar progress { width: 100%; height: 8px; accent-color: var(--accent, #f2b53d); }
 
-.version { margin: 20px 0 8px; text-align: center; color: #6f737d; font-size: 12px; }
+.version { margin: 20px 0 8px; text-align: center; color: var(--version, #6f737d); font-size: 12px; }
 
 /* Dialoge der Bibliothek: Handy von unten, Tablet als Fenster in der Mitte */
 .lib-sheet { position: fixed; z-index: 40; }
@@ -502,8 +538,23 @@ button, select, input { font: inherit; color: inherit; }
 .list .check { width: 22px; height: 22px; border-radius: 11px; top: 3px; left: 3px; font-size: 12px; }
 .list .progress { height: 3px; }
 .list .card-menu { position: relative; flex: none; }
-.list .card-menu::before { top: 8px; right: 8px; }
+.list .card-menu::before { top: 8px; right: 8px; background: var(--surface-2); color: var(--text); }
 .list .card.read .card-text { opacity: .8; }
+/* Listen-Größen: Umschlagbreite und Schrift wachsen mit der Stufe */
+[data-size] .list .card-meta { display: block; }
+[data-size=xs] .list .cover { width: 32px; }
+[data-size=xs] .list .card-open { min-height: 52px; gap: 12px; }
+[data-size=xs] .list .card-title { font-size: 14px; line-height: 1.3; -webkit-line-clamp: 1; line-clamp: 1; }
+[data-size=xs] .list .card-meta { font-size: 12px; }
+[data-size=m] .list .cover { width: 64px; }
+[data-size=m] .list .card-open { min-height: 96px; gap: 16px; }
+[data-size=m] .list .card-title { font-size: 17px; -webkit-line-clamp: 2; line-clamp: 2; }
+[data-size=m] .list .card-meta { font-size: 14px; }
+[data-size=l] .list .cover { width: 92px; }
+[data-size=l] .list .card-open { min-height: 134px; gap: 18px; }
+[data-size=l] .list .card-title { font-size: 19px; -webkit-line-clamp: 2; line-clamp: 2; }
+[data-size=l] .list .card-meta { font-size: 15px; }
+[data-size=l] .list .card-extra { font-size: 13px; }
 
 /* Winzige Karten: nur Cover und kurzer Titel */
 [data-size=xs] .grid { gap: 10px 8px; padding: 6px 0 2px; }
