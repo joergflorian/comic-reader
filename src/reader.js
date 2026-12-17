@@ -125,7 +125,7 @@ export class Reader {
     this.posEl = el('button', { class: 'pos', type: 'button', 'aria-label': 'Zu Seite springen', onclick: () => this.startJump() });
     this.scrub = el('div', { class: 'scrub', hidden: '' });
     this.endCard = el('div', { class: 'endcard', hidden: '' });
-    this.nextTab = el('button', { class: 'next-tab', type: 'button', hidden: '' });   // nächster Band am Rand der letzten Seite
+    this.nextTab = el('div', { class: 'next-tab', hidden: '' });   // nächster Band am Rand der letzten Seite
     this.barRow = el('div', { class: 'bar-row' }, this.slider, this.posEl);
 
     // Beschriftete Kacheln: jede zeigt ihren aktuellen Wert und schaltet mit einem Tipp
@@ -701,12 +701,15 @@ export class Reader {
     const info = last && this.hooks.onEnd ? this.hooks.onEnd() : null;
     if (!info) { t.hidden = true; return; }
     t.className = 'next-tab' + (this.settings.rtl ? ' left' : '') + (info.linked ? '' : ' offline');
-    t.replaceChildren(
-      info.cover ? el('img', { src: info.cover, alt: '' }) : el('span', { class: 'nt-ph', 'aria-hidden': 'true' }),
-      el('span', { class: 'nt-title' }, info.short || info.title),
-      el('span', { class: 'nt-hint' }, info.linked ? 'Weiter ›' : 'nicht verbunden'));
-    t.setAttribute('aria-label', info.linked ? `Weiter mit ${info.title}` : `Nächster Band ${info.title} ist nicht verbunden`);
-    t.onclick = () => { if (info.linked) { this.hideEnd(); this.hooks.onNext && this.hooks.onNext(); } else this.showEnd(); };
+    const card = el('button', {
+      class: 'nt-card', type: 'button',
+      'aria-label': info.linked ? `Weiter mit ${info.title}` : `Nächster Band ${info.title} ist nicht verbunden`,
+      onclick: () => { if (info.linked) { this.hideEnd(); this.hooks.onNext && this.hooks.onNext(); } else this.showEnd(); },
+    },
+    info.cover ? el('img', { src: info.cover, alt: '' }) : el('span', { class: 'nt-ph', 'aria-hidden': 'true' }),
+    el('span', { class: 'nt-title' }, info.short || info.title),
+    el('span', { class: 'nt-hint' }, info.linked ? 'Weiter ›' : 'nicht verbunden'));
+    t.replaceChildren(card, el('button', { class: 'nt-lib', type: 'button', onclick: () => this.close() }, icon('chevron-left'), 'Bibliothek'));
     t.hidden = false;
   }
 
