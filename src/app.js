@@ -7,13 +7,14 @@
 import { openComic, UnsupportedComicError } from './archive.js';
 import { allComics, putComic, deleteComic, fileKey, requestPersistence } from './db.js';
 import { Reader } from './reader.js';
+import { matchRenames } from './rename.js';
 import { dlog, now, ms, getLog, logStats, clearLog, debugOn, sessionId } from './debug.js';
 import { seriesOf } from './series.js';
 import { el } from './dom.js';
 import { icon } from './icons.js';
 import { BACKUP_NAME, BACKUP_RE, buildBackup, fingerprint, parseBackup, mergeBackup } from './backup.js';
 
-const BUILD = '22 (17.12.2026)';
+const BUILD = '23 (17.12.2026)';
 const $ = sel => document.querySelector(sel);
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -791,6 +792,7 @@ async function handleFiles(files) {
     if (folder !== undefined && (rec.folder || '') !== folder) { rec.folder = folder; dirty.push(rec); }
     first = first || rec;
   }
+  const renamed = await adoptRenamed(fresh, new Set(list.map(fileKey)), list.some(f => f.webkitRelativePath), folders);
   await Promise.all(dirty.map(r => putComic(r).catch(() => {})));
   render();
   const needMeta = comics.some(c => needsBackfill(c) && handles.has(c.key));
@@ -824,12 +826,47 @@ async function handleFiles(files) {
   render();
   if (fresh.length) dlog(`Import fertig: ${fresh.length} neu, ${errors.length} Fehler`);
   if (errors.length) toast(`${comicsN(errors.length)} nicht lesbar (Details unter „Ansicht“). ${errors[0]}`, { error: true });
-  else if (list.length > 1) toast(`${list.length} Comics verbunden${fresh.length ? `, ${fresh.length} neu indexiert` : ''}.${restored ? ' ' + restoredText(restored) : ''}`);
+  else if (list.length > 1 || renamed) toast(`${comicsN(list.length)} verbunden${fresh.length ? `, ${fresh.length} neu indexiert` : ''}${renamed ? `, ${renamed} umbenannte erkannt (Lesestand bleibt)` : ''}.${restored ? ' ' + restoredText(restored) : ''}`);
   const wanted = pendingKey && comics.find(c => c.key === pendingKey);
   if (wanted && handles.has(wanted.key)) { pendingKey = null; return startReading(wanted); }
   if (wanted && list.length === 1) { toast('Das war nicht die passende Datei. Bitte die Datei mit dem gleichen Namen wählen.', { error: true }); return; }
   pendingKey = null;
   if (list.length === 1 && first && !errors.length) startReading(first);
+}
+
+/**
+ * Dateien, die in der Dateien-App umbenannt wurden, erkennen: gleiche Größe, alter Name nicht mehr vorhanden.
+ * Der Eintrag zieht auf den neuen Namen um und behält Lesestand, Cover und Index; Titel und Gruppe ergeben sich aus dem neuen Namen.
+ * `fresh` wird dabei um die erkannten Dateien gekürzt. Gibt die Zahl der erkannten Umbenennungen zurück.
+ */
+async function adoptRenamed(fresh, pickedKeys, folderPick, folders) {
+  if (!fresh.length) return 0;
+  // Beim Ordner-Wählen zählt jeder Eintrag ohne Datei; bei Einzeldateien nur nicht verbundene (sonst könnte ein fremdes Comic gleicher Größe passen)
+  const orphans = comics.filter(c => !pickedKeys.has(c.key) && (folderPick || !handles.has(c.key)));
+  const pairs = matchRenames(orphans, fresh);
+  if (!pairs.length) return 0;
+  const prefs = readPrefs();
+  let prefsChanged = false;
+  for (const { rec, file } of pairs) {
+    const oldKey = rec.key, oldName = rec.name, oldSeries = seriesName(rec);
+    const autoTitle = rec.title === titleFromName(oldName);
+    handles.delete(oldKey);
+    await deleteComic(oldKey).catch(() => {});
+    rec.key = fileKey(file);
+    rec.name = file.name;
+    if (autoTitle) rec.title = titleFromName(file.name);
+    const folder = folders.get(file);
+    if (folder !== undefined) rec.folder = folder;
+    await putComic(rec);
+    handles.set(rec.key, file);
+    if (pendingKey === oldKey) pendingKey = rec.key;
+    const newSeries = seriesName(rec);
+    if (newSeries !== oldSeries && prefs[oldSeries] && !prefs[newSeries]) { prefs[newSeries] = prefs[oldSeries]; prefsChanged = true; }
+    fresh.splice(fresh.indexOf(file), 1);
+    dlog(`Umbenannt erkannt: „${oldName}“ → „${file.name}“ (${(file.size / 1048576).toFixed(0)} MB), Lesestand Seite ${rec.page + 1} bleibt`);
+  }
+  if (prefsChanged) localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+  return pairs.length;
 }
 
 async function removeComic(c) {
