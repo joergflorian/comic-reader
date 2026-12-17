@@ -274,9 +274,11 @@ button, select, input { font: inherit; color: inherit; }
   margin: 0 -16px; padding: 0 16px; background: var(--bg); border-bottom: 1px solid var(--line);
 }
 .group-action {
-  flex: none; min-height: 38px; padding: 0 12px; background: none; border: 0; color: var(--accent);
-  font: inherit; font-size: 14px; cursor: pointer;
+  flex: none; display: grid; place-items: center; width: 44px; height: 38px; padding: 0; background: none; border: 0; color: var(--muted);
+  font: inherit; font-size: 14px; cursor: pointer; border-radius: 8px;
 }
+.group-action .icon { width: 20px; height: 20px; }
+.group-action:active { color: var(--accent); background: var(--surface); }
 .group-title {
   flex: 1 1 auto; display: flex; align-items: center; gap: 8px; min-width: 0;
   padding: 2px 2px; background: none; border: 0;

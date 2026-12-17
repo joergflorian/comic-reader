@@ -13,7 +13,7 @@ import { el } from './dom.js';
 import { icon } from './icons.js';
 import { BACKUP_NAME, BACKUP_RE, buildBackup, fingerprint, parseBackup, mergeBackup } from './backup.js';
 
-const BUILD = '20 (17.12.2026)';
+const BUILD = '21 (17.12.2026)';
 const $ = sel => document.querySelector(sel);
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -272,16 +272,16 @@ function groupHeader(name, list, key, { markable = true, all = list } = {}) {
     }, all ? 'Abwählen' : 'Alle wählen'));
   } else if (markable) {
     const unread = list.filter(c => !isRead(c));
+    const label = unread.length ? `${comicsN(unread.length)} in „${name}“ als gelesen markieren` : `Alle in „${name}“ als ungelesen zurücksetzen`;
     head.append(el('button', {
-      class: 'group-action', type: 'button',
-      'aria-label': unread.length ? `${name}: ${comicsN(unread.length)} als gelesen markieren` : `${name}: alle Comics als ungelesen markieren`,
+      class: 'group-action', type: 'button', 'aria-label': label, title: label,
       onclick: () => {
         const msg = unread.length
           ? `${comicsN(unread.length)} in „${name}“ als gelesen markieren?`
           : `${comicsN(list.length)} in „${name}“ als ungelesen zurücksetzen? Der Lesefortschritt geht dabei verloren.`;
         if (confirm(msg)) setRead(unread.length ? unread : list, !!unread.length);
       },
-    }, unread.length ? 'Alle gelesen' : 'Alle ungelesen'));
+    }, icon(unread.length ? 'check-check' : 'rotate-ccw')));
   }
   return head;
 }
