@@ -12,7 +12,7 @@ import { seriesOf } from './series.js';
 import { el } from './dom.js';
 import { icon } from './icons.js';
 
-const BUILD = '17 (17.12.2026)';
+const BUILD = '18 (17.12.2026)';
 const $ = sel => document.querySelector(sel);
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -36,7 +36,7 @@ const state = {
   group: localStorage.getItem('cr.group') || 'series',
   filter: localStorage.getItem('cr.filter') || 'all',
   size: localStorage.getItem('cr.size') || 'm',
-  hideRead: localStorage.getItem('cr.hideRead') === '1',     // gelesene Comics ausblenden
+  readMode: localStorage.getItem('cr.readMode') || (localStorage.getItem('cr.hideRead') === '1' ? 'hide' : 'dim'),   // gelesene: show | dim | hide
   query: '',
   select: false,
 };
@@ -176,7 +176,6 @@ const GROUPINGS = {
   format: { label: 'Nach Format', of: c => formatLabel(c.format) },
   letter: { label: 'Nach Anfangsbuchstabe', of: c => { const ch = c.title.trim().charAt(0).toUpperCase(); return /[A-Z]/.test(ch) ? ch : '#'; }, last: ['#'] },
 };
-const READING_KEY = '\u0000reading';
 
 function isGrouped() { return state.group in GROUPINGS && (state.group !== 'folder' || comics.some(c => c.folder)); }
 
@@ -209,10 +208,10 @@ function render() {
   const grid = $('#grid');
   const full = visibleComics();
   // Gelesene ausblenden (nicht bei der Suche und nicht im Filter "Gelesen", sonst fände man sie nicht mehr)
-  const hide = state.hideRead && state.filter !== 'read' && !state.query.trim();
+  const hide = state.readMode === 'hide' && state.filter !== 'read' && !state.query.trim();
   const list = hide ? full.filter(c => !isRead(c)) : full;
   const hiddenN = full.length - list.length;
-  const showAll = el('button', { class: 'btn', type: 'button', onclick: () => setHideRead(false) }, 'Einblenden');
+  const showAll = el('button', { class: 'btn', type: 'button', onclick: () => setReadMode('dim') }, 'Einblenden');
   const hint = hiddenN ? el('p', { class: 'muted none hidden-hint' }, `${comicsN(hiddenN)} gelesen und ausgeblendet. `, showAll) : null;
   if (!list.length && comics.length) {
     grid.replaceChildren(hiddenN ? el('p', { class: 'muted none' }, 'Alles gelesen ✓ ', showAll) : el('p', { class: 'muted none' }, 'Keine Comics in dieser Ansicht.'));
@@ -224,8 +223,6 @@ function render() {
       const open = !collapsed.has(key);
       sections.push(el('section', { class: 'group' }, groupHeader(name, items, key, opts), open ? el('div', { class: 'grid' }, ...items.map(card)) : null));
     };
-    const reading = !state.query.trim() && state.filter === 'all' && state.group !== 'status' ? readingList() : [];
-    if (reading.length) section('Weiterlesen', reading, READING_KEY, { markable: false });
     for (const [name, items] of groupComics(full, state.group)) {
       const visible = hide ? items.filter(c => !isRead(c)) : items;
       if (visible.length) section(name, visible, state.group + ':' + name, { all: items });   // Kopfzeile zählt weiter alle Bände
@@ -235,6 +232,7 @@ function render() {
   $('#empty').hidden = comics.length > 0;
   renderFilters();
   renderHeader();
+  renderShelf();
   renderInfobar();
   renderSelbar();
 }
@@ -288,7 +286,7 @@ function groupHeader(name, list, key, { markable = true, all = list } = {}) {
 function card(c) {
   const linked = handles.has(c.key);
   const sel = state.select && selected.has(c.key);
-  const li = el('div', { class: 'card' + (linked ? '' : ' offline') + (sel ? ' selected' : '') + (isRead(c) ? ' read' : ''), 'data-key': c.key });
+  const li = el('div', { class: 'card' + (linked ? '' : ' offline') + (sel ? ' selected' : '') + (state.readMode === 'dim' && isRead(c) ? ' read' : ''), 'data-key': c.key });
 
   const open = el('button', { class: 'card-open', type: 'button', 'aria-label': `${c.title} ${state.select ? 'auswählen' : 'öffnen'}` });
   // Lange drücken öffnet das Menü, kurzes Tippen öffnet das Comic
@@ -353,13 +351,13 @@ function renderInfobar() {
   if (!comics.length || !unlinked) { bar.hidden = true; return; }
   const total = comics.length, linked = total - unlinked;
   const folder = localStorage.getItem('cr.folder');
-  const text = !FOLDER_PICK ? `${unlinked} Comics nicht verbunden`
-    : !linked ? `Nicht verbunden${folder ? ` · Ordner „${folder}“` : ''}`
-    : `${linked} von ${total} verbunden`;
+  const text = !FOLDER_PICK ? `${unlinked} Comics sind nicht verbunden.`
+    : !linked ? `Ordner nicht verbunden${folder ? `: „${folder}“` : ''}.`
+    : `Ordner nicht verbunden. ${linked} von ${total} Comics sind gerade lesbar.`;
   bar.hidden = false;
-  bar.replaceChildren(el('span', { class: 'dot', 'aria-hidden': 'true' }), el('span', {}, text),
-    el('strong', {}, FOLDER_PICK ? 'Ordner wählen' : 'Dateien wählen'), icon('chevron-right'));
-  bar.onclick = () => pick(FOLDER_PICK ? 'folder' : 'files', 'Infoleiste: verbinden');   // synchron aus dem Tippen
+  bar.replaceChildren(icon('folder-check'), el('span', { class: 'txt' }, text),
+    el('button', { class: 'btn small', type: 'button', onclick: () => pick(FOLDER_PICK ? 'folder' : 'files', 'Infoleiste: verbinden') },   // synchron aus dem Tippen
+      FOLDER_PICK ? 'Ordner verbinden' : 'Dateien verbinden'));
 }
 
 function pick(kind, why) {                                  // muss synchron aus einem Tippen aufgerufen werden
@@ -369,24 +367,17 @@ function pick(kind, why) {                                  // muss synchron aus
   (kind === 'folder' ? $('#folderPicker') : $('#picker')).click();
 }
 
-function openAddMenu() {
-  if (!FOLDER_PICK) return pick('files', 'Dateien hinzufügen');
-  openSheet('Comics hinzufügen',
-    choice('Ordner wählen', 'Empfohlen: alle Comics im Ordner und in Unterordnern, Unterordner werden Gruppen', () => { closeSheet(); pick('folder', 'Ordner wählen'); }),
-    choice('Einzelne Dateien wählen', 'Nur ausgewählte CBZ-, CBR-, ZIP- oder PDF-Dateien', () => { closeSheet(); pick('files', 'Dateien hinzufügen'); }));
-}
-
-// ---------------------------------------------------------------- Kopfzeile
-let resumeKey = null;
+// ---------------------------------------------------------------- Kopfzeile, Regal "Weiterlesen"
 const setIcon = (sel, name) => $(sel).replaceChildren(icon(name));
 
 function initHeader() {
-  setIcon('#searchBtn', 'search'); setIcon('#selectBtn', 'square-check-big');
-  setIcon('#addBtn', 'plus'); setIcon('#settingsBtn', 'settings');
-  $('#settingsBtn').addEventListener('click', openViewSheet);
-  $('#hideBtn').addEventListener('click', () => setHideRead(!state.hideRead));
+  setIcon('#searchBtn', 'search'); setIcon('#settingsBtn', 'settings');
+  $('#viewBtn').replaceChildren(icon('sliders-horizontal'), el('span', { class: 'lbl' }, 'Darstellung'));
+  $('#selectBtn').replaceChildren(icon('square-check-big'), el('span', { class: 'lbl' }, 'Auswählen'));
+  $('#viewBtn').addEventListener('click', e => (lpopAnchor === e.currentTarget ? closeLpop() : openViewPop(e.currentTarget)));
+  $('#settingsBtn').addEventListener('click', e => (lpopAnchor === e.currentTarget ? closeLpop() : openGearPop(e.currentTarget)));
   $('#selectBtn').addEventListener('click', () => { if (state.select) endSelect(); else startSelect(); });
-  $('#resumeBtn').addEventListener('click', () => { if (resumeKey) openFromLibrary(resumeKey); });
+  $('#emptyPick').addEventListener('click', () => pick(FOLDER_PICK ? 'folder' : 'files', 'Leer: verbinden'));
   // Schmal: die Suche ist ein Symbol, das sich zum Feld aufklappt
   const box = $('#searchBox'), input = $('#search');
   $('#searchBtn').addEventListener('click', () => { box.classList.add('open'); input.focus(); });
@@ -394,21 +385,88 @@ function initHeader() {
 }
 
 function renderHeader() {
-  const reading = readingList()[0];
-  resumeKey = reading ? reading.key : null;
-  const rb = $('#resumeBtn');
-  rb.hidden = !reading;
-  if (reading) {
-    rb.replaceChildren(icon('play'), el('span', { class: 'label' }, 'Weiter', el('span', { class: 'pg' }, ` · S. ${reading.page + 1}`)));
-    rb.setAttribute('aria-label', `Weiterlesen: ${reading.title}, Seite ${reading.page + 1}`);
-    rb.title = `Weiterlesen: ${reading.title}`;
-  }
-  const hb = $('#hideBtn');
-  hb.replaceChildren(icon(state.hideRead ? 'eye-off' : 'eye'));
-  hb.setAttribute('aria-pressed', String(state.hideRead));
-  hb.setAttribute('aria-label', state.hideRead ? 'Gelesene einblenden' : 'Gelesene ausblenden');
-  hb.title = hb.getAttribute('aria-label');
   $('#selectBtn').setAttribute('aria-pressed', String(state.select));
+  $('#selectBtn').querySelector('.lbl').textContent = state.select ? 'Fertig' : 'Auswählen';
+}
+
+function renderShelf() {
+  const shelf = $('#shelf');
+  const list = state.select || state.query.trim() || state.filter !== 'all' ? [] : readingList().slice(0, 6);
+  shelf.hidden = !list.length;
+  if (!list.length) return;
+  shelf.replaceChildren(el('h2', { class: 'shelf-title' }, 'Weiterlesen'),
+    el('div', { class: 'shelf-row' }, ...list.map(c => el('button', {
+      class: 'shelf-item', type: 'button', 'aria-label': `Weiterlesen: ${c.title}, Seite ${c.page + 1} von ${c.pages}`,
+      onclick: () => openFromLibrary(c.key),
+    }, c.coverData ? el('img', { src: c.coverData, alt: '', width: 44, height: 66 }) : el('span', { class: 'ph' }),
+    el('span', { class: 'si-text' }, el('strong', {}, c.title), el('span', { class: 'muted' }, `Seite ${c.page + 1} von ${c.pages}`)),
+    el('span', { class: 'si-play', 'aria-hidden': 'true' }, icon('play'))))));
+}
+
+// ---------------------------------------------------------------- Popover (Darstellung, Mehr)
+let lpopAnchor = null;
+function closeLpop() {
+  const back = $('.lpop-back');
+  if (back) back.remove();
+  if (lpopAnchor) lpopAnchor.setAttribute('aria-expanded', 'false');
+  lpopAnchor = null;
+}
+function openLpop(anchor, cls, nodes) {
+  const old = $('.lpop');
+  if (old && lpopAnchor === anchor) { old.replaceChildren(...nodes.filter(Boolean)); return; }   // Inhalt tauschen, Position bleibt
+  closeLpop();
+  const pop = el('div', { class: 'lpop ' + cls, role: 'dialog' }, ...nodes.filter(Boolean));
+  const back = el('div', { class: 'lpop-back', onclick: e => { if (e.target === back) closeLpop(); } }, pop);
+  document.body.append(back);
+  anchor.setAttribute('aria-expanded', 'true');
+  lpopAnchor = anchor;
+  const r = anchor.getBoundingClientRect(), w = Math.min(cls === 'menu' ? 330 : 400, innerWidth - 24);
+  pop.style.width = w + 'px';
+  pop.style.top = (r.bottom + 8) + 'px';
+  pop.style.left = Math.max(12, Math.min(r.right - w, innerWidth - w - 12)) + 'px';
+  pop.style.maxHeight = Math.max(200, innerHeight - r.bottom - 24) + 'px';
+}
+addEventListener('keydown', e => { if (e.key === 'Escape' && lpopAnchor) closeLpop(); });
+
+const mitem = (name, label, onclick, value = '', cls = '') =>
+  el('button', { class: 'mitem ' + cls, type: 'button', role: 'menuitem', onclick }, icon(name), el('span', {}, label), value ? el('span', { class: 'val' }, value) : null);
+
+function chipRow(label, value, options, onPick) {
+  const wrap = el('div', { class: 'chips', role: 'group', 'aria-label': label });
+  for (const [v, t] of options) wrap.append(el('button', { class: 'chip', type: 'button', 'aria-pressed': String(value === v), onclick: () => onPick(v) }, t));
+  return el('div', { class: 'row' }, el('div', { class: 'label' }, label), wrap);
+}
+
+function openViewPop(anchor = $('#viewBtn')) {
+  const redo = () => { render(); openViewPop(anchor); };
+  const groupOptions = [['none', 'Keine'], ['folder', 'Ordner'], ['series', 'Serie'], ['status', 'Status'], ['format', 'Format'], ['letter', 'A–Z']];
+  const anyOpen = isGrouped() && groupKeys().some(k => !collapsed.has(k));
+  openLpop(anchor, 'view', [
+    segRow('Kartengröße', state.size, [['s', 'Klein'], ['m', 'Mittel'], ['l', 'Groß']],
+      v => { state.size = v; localStorage.setItem('cr.size', v); redo(); }),
+    segRow('Sortieren nach', state.sort, [['recent', 'Zuletzt gelesen'], ['name', 'Name'], ['added', 'Hinzugefügt']],
+      v => { state.sort = v; localStorage.setItem('cr.sort', v); redo(); }),
+    chipRow('Gruppieren nach', state.group, groupOptions, v => { state.group = v; localStorage.setItem('cr.group', v); redo(); }),
+    segRow('Gelesene Comics', state.readMode, [['show', 'Zeigen'], ['dim', 'Abdunkeln'], ['hide', 'Ausblenden']],
+      v => { setReadMode(v); openViewPop(anchor); }),
+    isGrouped() ? el('div', { class: 'msep' }) : null,
+    isGrouped() ? mitem(anyOpen ? 'chevrons-down-up' : 'chevrons-up-down', anyOpen ? 'Alle Gruppen einklappen' : 'Alle Gruppen ausklappen',
+      () => { if (anyOpen) for (const k of groupKeys()) collapsed.add(k); else collapsed.clear(); saveCollapsed(); redo(); }) : null,
+  ]);
+}
+
+function openGearPop(anchor = $('#settingsBtn')) {
+  const problems = getProblems();
+  const linked = comics.filter(c => handles.has(c.key)).length;
+  openLpop(anchor, 'menu', [
+    mitem('folder-check', FOLDER_PICK ? 'Ordner wählen' : 'Dateien wählen', () => { closeLpop(); pick(FOLDER_PICK ? 'folder' : 'files', 'Mehr: verbinden'); },
+      comics.length ? `${linked} von ${comics.length}` : ''),
+    FOLDER_PICK ? mitem('files', 'Einzelne Dateien wählen', () => { closeLpop(); pick('files', 'Mehr: Dateien'); }) : null,
+    problems.length ? mitem('triangle-alert', 'Nicht lesbare Dateien', () => { closeLpop(); openProblems(); }, String(problems.length)) : null,
+    el('div', { class: 'msep' }),
+    mitem('circle-question-mark', 'Hilfe', () => { closeLpop(); openHelp(); }),
+    el('p', { class: 'muted small ver' }, 'Version ' + BUILD),
+  ]);
 }
 
 function renderSelbar() {
@@ -423,7 +481,7 @@ function renderSelbar() {
     el('button', { class: 'btn danger', type: 'button', disabled: n ? null : '', onclick: bulkRemove }, 'Entfernen'),
     el('button', { class: 'btn primary', type: 'button', onclick: endSelect }, 'Fertig'));
 }
-function startSelect() { state.select = true; selected.clear(); closeSheet(); render(); }
+function startSelect() { state.select = true; selected.clear(); closeSheet(); closeLpop(); render(); }
 function endSelect() { state.select = false; selected.clear(); render(); }
 async function bulkRead(read) {
   const list = comics.filter(c => selected.has(c.key));
@@ -439,47 +497,24 @@ async function bulkRemove() {
   endSelect();
 }
 
-function setHideRead(on) {
-  state.hideRead = on;
-  localStorage.setItem('cr.hideRead', on ? '1' : '0');
+function setReadMode(mode) {
+  state.readMode = mode;
+  localStorage.setItem('cr.readMode', mode);
   render();
-}
-
-function openViewSheet() {
-  const rebuild = () => { render(); openViewSheet(); };
-  const shortGroup = { folder: 'Ordner', series: 'Serie', status: 'Status', format: 'Format', letter: 'A–Z', none: 'Keine' };
-  const problems = getProblems();
-  const action = (name, label, fn, cls = '') => el('button', { class: 'btn ' + cls, type: 'button', onclick: fn }, icon(name), label);
-  openSheet('Einstellungen',
-    segRow('Sortierung', state.sort, [['recent', 'Zuletzt gelesen'], ['name', 'Name'], ['added', 'Hinzugefügt']],
-      v => { state.sort = v; localStorage.setItem('cr.sort', v); rebuild(); }),
-    segRow('Gruppierung', state.group, [...Object.keys(GROUPINGS), 'none'].map(k => [k, shortGroup[k] || k]),
-      v => { state.group = v; localStorage.setItem('cr.group', v); rebuild(); }),
-    segRow('Kartengröße', state.size, [['s', 'Klein'], ['m', 'Mittel'], ['l', 'Groß']],
-      v => { state.size = v; localStorage.setItem('cr.size', v); rebuild(); }),
-    segRow('Gelesene', state.hideRead ? 'hide' : 'show', [['show', 'Abgedunkelt'], ['hide', 'Ausblenden']],
-      v => { setHideRead(v === 'hide'); openViewSheet(); }),
-    el('div', { class: 'actions' },
-      isGrouped() ? action('chevrons-down-up', 'Alle zuklappen', () => { for (const k of groupKeys()) collapsed.add(k); saveCollapsed(); rebuild(); }) : null,
-      isGrouped() ? action('chevrons-up-down', 'Alle aufklappen', () => { collapsed.clear(); saveCollapsed(); rebuild(); }) : null,
-      action('square-check-big', 'Auswählen', startSelect),
-      action('folder-check', FOLDER_PICK ? 'Ordner neu verbinden' : 'Dateien verbinden', () => { closeSheet(); pick(FOLDER_PICK ? 'folder' : 'files', 'Einstellungen: verbinden'); }),
-      problems.length ? action('triangle-alert', `Nicht lesbar (${problems.length})`, openProblems) : null,
-      action('circle-question-mark', 'Hilfe', openHelp)));
 }
 
 function openHelp() {
   const part = (title, ...lines) => el('div', { class: 'help-part' }, el('h3', {}, title), ...lines.map(t => el('p', { class: 'muted' }, t)));
   openSheet('Hilfe',
-    part('Comics verbinden', 'Über „+ Hinzufügen“ den Comic-Ordner aus Dateien/iCloud wählen. Dabei wird nichts kopiert, die App liest die Dateien nur.',
+    part('Comics verbinden', 'Über „Ordner verbinden“ (Infoleiste oben) oder das Zahnrad den Comic-Ordner aus Dateien/iCloud wählen. Dabei wird nichts kopiert, die App liest die Dateien nur.',
       'Nach jedem Neustart der App den Ordner einmal erneut wählen. Safari erlaubt keinen dauerhaften Zugriff. Alles Gemerkte (Fortschritt, Covers) bleibt erhalten.'),
     part('Lesen', 'Rand links/rechts antippen blättert, Mitte zeigt die Leiste, Doppeltippen zoomt, nach unten wischen schließt. Im Reader erklärt das „?“ oben alle Symbole.'),
-    part('Ordnen', 'Unter „Ansicht“ gruppierst du nach Ordner, Serie, Status, Format oder Anfangsbuchstabe. Lang drücken oder „⋯“ öffnet das Menü einer Karte.'),
+    part('Ordnen', 'Unter „Darstellung“ gruppierst du nach Ordner, Serie, Status, Format oder Anfangsbuchstabe. Lang drücken oder „⋯“ öffnet das Menü einer Karte.'),
     part('Wo liegen die Daten?', 'Nur im Speicher von Safari auf diesem Gerät. Die Comics selbst bleiben in iCloud. Ein anderes Gerät hat eine eigene, leere Bibliothek.'));
 }
 const saveCollapsed = () => localStorage.setItem('cr.collapsed', JSON.stringify([...collapsed]));
 function groupKeys() {
-  return isGrouped() ? [READING_KEY, ...groupComics(visibleComics(), state.group).map(([n]) => state.group + ':' + n)] : [];
+  return isGrouped() ? [...groupComics(visibleComics(), state.group).map(([n]) => state.group + ':' + n)] : [];
 }
 
 // Dateien, die nicht importiert werden konnten (z. B. solide RAR-Archive), bleiben dauerhaft einsehbar
@@ -797,7 +832,6 @@ addEventListener('error', e => dlog('Fehler: ' + e.message));
 addEventListener('unhandledrejection', e => dlog('Promise-Fehler: ' + ((e.reason && e.reason.message) || e.reason)));
 
 // ---------------------------------------------------------------- Start
-$('#addBtn').addEventListener('click', openAddMenu);
 initHeader();
 for (const id of ['#picker', '#folderPicker']) {
   $(id).addEventListener('change', e => {

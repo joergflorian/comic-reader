@@ -17,7 +17,7 @@
 <body>
 
 <section id="library" class="library">
-  <button id="infobar" class="infobar" type="button" hidden></button>
+  <div id="infobar" class="infobar" hidden></div>
   <header class="lib-head">
     <h1>Comics</h1>
     <div id="filters" class="seg filters" role="group" aria-label="Filter" hidden></div>
@@ -25,12 +25,12 @@
       <button id="searchBtn" class="tool" type="button" aria-label="Suchen" title="Suchen"></button>
       <input id="search" type="search" placeholder="Suchen" aria-label="Comics durchsuchen" autocomplete="off">
     </div>
-    <button id="resumeBtn" class="btn resume" type="button" hidden></button>
-    <button id="hideBtn" class="tool wide" type="button" aria-label="Gelesene ausblenden" title="Gelesene ausblenden"></button>
-    <button id="selectBtn" class="tool wide" type="button" aria-label="Comics auswählen" title="Comics auswählen"></button>
-    <button id="settingsBtn" class="tool" type="button" aria-label="Einstellungen" title="Einstellungen"></button>
-    <button id="addBtn" class="tool add" type="button" aria-label="Comics hinzufügen" title="Comics hinzufügen"></button>
+    <button id="viewBtn" class="btn hd" type="button" aria-haspopup="true" aria-expanded="false" title="Darstellung"></button>
+    <button id="selectBtn" class="btn hd" type="button" title="Comics auswählen"></button>
+    <button id="settingsBtn" class="tool" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Mehr" title="Mehr"></button>
   </header>
+
+  <section id="shelf" class="shelf" aria-label="Weiterlesen" hidden></section>
 
   <div id="progress" class="progress-bar" role="status" aria-live="polite" hidden>
     <div class="progress-text"></div>
@@ -40,7 +40,8 @@
 
   <div id="empty" class="empty" hidden>
     <h2>Noch keine Comics</h2>
-    <p>Tippe auf „+“ und wähle deinen Comic-Ordner in der Dateien-App, auch aus iCloud Drive. Die App indexiert alles darin, Unterordner werden zu Gruppen.</p>
+    <p>Wähle deinen Comic-Ordner in der Dateien-App, auch aus iCloud Drive. Die App indexiert alles darin, Unterordner werden zu Gruppen.</p>
+    <p><button id="emptyPick" class="btn primary" type="button">Ordner wählen</button></p>
     <p class="muted">Die Dateien werden nicht kopiert. Die App liest nur die Seiten, die du gerade ansiehst. Nach einem Neustart wählst du den Ordner einmal erneut, denn Safari darf sich den Zugriff auf iCloud nicht dauerhaft merken.</p>
   </div>
   <p id="version" class="version"></p>

@@ -9,8 +9,9 @@ import { icon } from './icons.js';
 const SETTINGS_KEY = 'cr.settings';
 const DEFAULTS = { spread: 'auto', rtl: false, fit: 'fill', trim: true };
 const HELP_KEY = 'cr.helpSeen';
-const FIT_LABELS = { page: 'Ganze Seite', fill: 'Füllen (leicht gestreckt)', width: 'Breite' };
-const FIT_ICONS = { page: 'maximize', fill: 'maximize-2', width: 'move-horizontal' };
+const FIT_SHORT = { page: 'Ganze Seite', fill: 'Füllen', width: 'Breite' };
+const SPREAD_NEXT = { auto: 'on', on: 'off', off: 'auto' };
+const SPREAD_LABEL = { auto: 'Auto', on: 'Immer', off: 'Aus' };
 const MAX_ZOOM = 8;
 const EDGE_ZONE = 0.25;        // Breite der Blätter-Zonen links und rechts; die Mitte (50 %) zeigt die Leisten und zoomt
 const MAX_STRETCH = 0.15;      // Modus "Füllen": Seite darf bis zu 15 % breiter gezogen werden, damit die Breite genutzt wird
@@ -111,35 +112,48 @@ export class Reader {
     this.spinner = el('div', { class: 'spinner', hidden: '' });
     this.message = el('div', { class: 'page-error', hidden: '' });
 
-    this.titleEl = el('div', { class: 'title' });
+    this.titleMain = el('span', { class: 'main' });
+    this.titleSub = el('span', { class: 'sub' });
+    this.titleEl = el('div', { class: 'title' }, this.titleMain, this.titleSub);
     const iconBtn = (name, label, fn) => el('button', { class: 'tool', type: 'button', 'aria-label': label, title: label, onclick: fn }, icon(name));
     this.topBar = el('header', { class: 'bar top' },
       el('button', { class: 'btn back', type: 'button', 'aria-label': 'Zurück zur Bibliothek', onclick: () => this.close() }, icon('chevron-left'), 'Bibliothek'),
       this.titleEl,
-      iconBtn('circle-question-mark', 'Hilfe zur Bedienung', () => this.showHelp()),
-      iconBtn('settings', 'Einstellungen', () => this.toggleSheet(true)));
+      iconBtn('circle-question-mark', 'Hilfe zur Bedienung', () => this.showHelp()));
 
     this.slider = el('input', { type: 'range', min: '1', max: '1', value: '1', 'aria-label': 'Seite' });
     this.posEl = el('button', { class: 'pos', type: 'button', 'aria-label': 'Zu Seite springen', onclick: () => this.startJump() });
     this.scrub = el('div', { class: 'scrub', hidden: '' });
     this.endCard = el('div', { class: 'endcard', hidden: '' });
     this.barRow = el('div', { class: 'bar-row' }, this.slider, this.posEl);
-    this.tools = {
-      grid: iconBtn('layout-grid', 'Seitenübersicht', () => this.openGrid()),
-      jump: iconBtn('hash', 'Zu Seitenzahl springen', () => this.startJump()),
-      fit: iconBtn('maximize', 'Anpassen', () => this.cycleFit()),
-      trim: iconBtn('crop', 'Ränder automatisch abschneiden', () => this.toggleSetting('trim', v => v ? 'Ränder: wie im Original' : 'Ränder werden abgeschnitten')),
-      rtl: iconBtn('arrow-left-right', 'Leserichtung Rechts → Links', () => this.toggleSetting('rtl', v => v ? 'Leserichtung: Links → Rechts' : 'Leserichtung: Rechts → Links')),
-      spread: iconBtn('book-open', 'Doppelseite im Querformat', () => this.toggleSpread()),
-      settings: iconBtn('settings', 'Einstellungen', () => this.toggleSheet(true)),
-      chapters: iconBtn('list', 'Kapitel', () => { this.toggleSheet(true); const c = this.sheetBody.querySelector('.chapters'); if (c) c.scrollIntoView({ block: 'nearest' }); }),
+
+    // Beschriftete Kacheln: jede zeigt ihren aktuellen Wert und schaltet mit einem Tipp
+    const tile = (name, label, fn) => {
+      const valueEl = el('span', { class: 't-value' });
+      const b = el('button', { class: 'tile', type: 'button', onclick: fn }, icon(name), el('span', { class: 't-text' }, el('span', { class: 't-label' }, label), valueEl));
+      b.valueEl = valueEl;
+      return b;
     };
-    this.toolRow = el('div', { class: 'tools' }, ...Object.values(this.tools));
+    this.fitBtns = {};
+    for (const k of Object.keys(FIT_SHORT)) {
+      this.fitBtns[k] = el('button', { type: 'button', onclick: () => this.setSetting('fit', k) }, FIT_SHORT[k]);
+    }
+    this.tools = {
+      grid: tile('layout-grid', 'Übersicht', () => this.openGrid()),
+      chapters: tile('list', 'Kapitel', () => this.toggleSheet(!this.sheet.hidden ? false : true)),
+      fit: el('div', { class: 'tile fit', role: 'group', 'aria-label': 'Anpassen' }, icon('maximize'),
+        el('span', { class: 't-text' }, el('span', { class: 't-label' }, 'Anpassen'), el('span', { class: 't-seg' }, ...Object.values(this.fitBtns)))),
+      spread: tile('book-open', 'Doppelseite', () => this.setSetting('spread', SPREAD_NEXT[this.settings.spread] || 'auto')),
+      rtl: tile('arrow-left-right', 'Richtung', () => this.setSetting('rtl', !this.settings.rtl)),
+      trim: tile('crop', 'Ränder', () => this.setSetting('trim', !this.settings.trim)),
+    };
+    this.toolRow = el('div', { class: 'tiles' }, ...Object.values(this.tools));
     this.bottomBar = el('footer', { class: 'bar bottom' }, this.barRow, this.toolRow);
     this.help = el('div', { class: 'help', hidden: '', role: 'dialog', 'aria-label': 'Hilfe zur Bedienung', onclick: () => this.hideHelp() });
 
-    this.sheet = el('div', { class: 'sheet', hidden: '', onclick: e => { if (e.target === this.sheet) this.toggleSheet(false); } });
-    this.sheetBody = el('div', { class: 'sheet-body' });
+    // Kapitelliste: kleines Popover über der Kachel, Tippen daneben schließt
+    this.sheet = el('div', { class: 'sheet pop-backdrop', hidden: '', onclick: e => { if (e.target === this.sheet) this.toggleSheet(false); } });
+    this.sheetBody = el('div', { class: 'sheet-body pop', role: 'listbox', 'aria-label': 'Kapitel' });
     this.sheet.append(this.sheetBody);
 
     r.append(this.stage, this.spinner, this.message, this.scrub, this.endCard, this.topBar, this.bottomBar, this.sheet, this.help);
@@ -158,35 +172,36 @@ export class Reader {
     this.applySettings();
   }
 
-  toggleSetting(key, message) {
-    const next = !this.settings[key];
-    this.setSetting(key, next);
-    this.flash(message(!next));
-  }
-
-  cycleFit() {
-    const order = ['page', 'fill', 'width'];
-    const next = order[(order.indexOf(this.settings.fit) + 1) % order.length];
-    this.setSetting('fit', next);
-    this.flash(`Anpassen: ${FIT_LABELS[next]}`);
-  }
-
-  toggleSpread() {
-    const next = this.settings.spread === 'off' ? 'auto' : 'off';
-    this.setSetting('spread', next);
-    this.flash(next === 'off' ? 'Doppelseite: aus' : 'Doppelseite: im Querformat');
-  }
-
   refreshTools() {
     const s = this.settings, t = this.tools;
-    t.fit.replaceChildren(icon(FIT_ICONS[s.fit] || 'maximize'));
-    t.fit.setAttribute('aria-label', `Anpassen: ${FIT_LABELS[s.fit] || FIT_LABELS.page} (tippen zum Wechseln)`);
-    t.fit.title = t.fit.getAttribute('aria-label');
-    t.trim.setAttribute('aria-pressed', String(!!s.trim));
-    t.rtl.setAttribute('aria-pressed', String(!!s.rtl));
+    for (const [k, b] of Object.entries(this.fitBtns)) b.setAttribute('aria-pressed', String((s.fit || 'page') === k));
+    t.spread.valueEl.textContent = SPREAD_LABEL[s.spread] || 'Auto';
     t.spread.setAttribute('aria-pressed', String(s.spread !== 'off'));
+    t.rtl.valueEl.textContent = s.rtl ? 'R → L' : 'L → R';
+    t.rtl.setAttribute('aria-pressed', String(!!s.rtl));
+    t.trim.valueEl.textContent = s.trim ? 'Auto' : 'Original';
+    t.trim.setAttribute('aria-pressed', String(!!s.trim));
+    t.grid.valueEl.textContent = 'Seiten';
     t.grid.hidden = !this.comic || this.comic.format === 'cbr';
-    t.chapters.hidden = !this.comic || !(this.comic.chapters || []).length;
+    const has = !!(this.comic && (this.comic.chapters || []).length);
+    t.chapters.hidden = !has;
+    this.refreshChapter();
+  }
+
+  /** Aktuelles Kapitel (letztes mit Start <= Seite) in Kachel und Untertitel. */
+  chapterIndex() {
+    const ch = (this.comic && this.comic.chapters) || [];
+    let idx = -1;
+    ch.forEach((c, i) => { if (c.start <= this.page) idx = i; });
+    return idx;
+  }
+
+  refreshChapter() {
+    const ch = (this.comic && this.comic.chapters) || [];
+    const i = this.chapterIndex();
+    this.tools.chapters.valueEl.textContent = ch.length ? `${Math.max(i, 0) + 1} von ${ch.length}` : '';
+    this.titleSub.textContent = i >= 0 ? ch[i].title : '';
+    this.titleSub.hidden = i < 0;
   }
 
   // ------------------------------------------------------------------ Hilfe
@@ -206,12 +221,12 @@ export class Reader {
         item('arrow-left-right', 'Nach links/rechts wischen blättert, zwei Finger zoomen, ein Finger verschiebt'),
         item('chevron-left', 'Lang nach unten wischen: zurück zur Bibliothek'),
         hasGrid ? item('layout-grid', 'Seitenübersicht mit Vorschaubildern') : null,
-        item('hash', 'Zu einer Seitenzahl springen (oder auf „12 / 48“ tippen)'),
-        item('maximize', 'Anpassen: Ganze Seite, Füllen (Seite bleibt ganz sichtbar, wird bis 15 % gestreckt) oder Breite'),
-        item('crop', 'Weiße oder schwarze Ränder automatisch abschneiden'),
-        item('arrow-left-right', 'Leserichtung Rechts → Links für Manga (gilt für die Serie)'),
-        item('book-open', 'Doppelseite im Querformat'),
-        item('settings', 'Alle Einstellungen und Kapitel')),
+        item('hash', 'Auf „12 / 48“ tippen: Seitenzahl eintippen und springen'),
+        item('maximize', 'Anpassen: Ganze Seite, Füllen (Seite bleibt ganz sichtbar, wird bis 15 % gestreckt) oder Breite (gilt für die Serie)'),
+        item('crop', 'Ränder: Weiße oder schwarze Ränder automatisch abschneiden'),
+        item('arrow-left-right', 'Richtung: Rechts → Links für Manga (gilt für die Serie)'),
+        item('book-open', 'Doppelseite: Auto zeigt zwei Seiten nur im Querformat'),
+        item('list', 'Kapitel: Liste zum Springen')),
       el('button', { class: 'btn primary', type: 'button' }, 'Verstanden'));
     this.help.hidden = false;
     this.setBars(false);
@@ -224,40 +239,25 @@ export class Reader {
     try { localStorage.setItem(HELP_KEY, '1'); } catch { /* ignorieren */ }
   }
 
-  buildSheet() {
-    const seg = (label, key, options) => {
-      const row = el('div', { class: 'row' }, el('div', { class: 'label' }, label));
-      const group = el('div', { class: 'seg', role: 'group', 'aria-label': label });
-      for (const [value, text] of options) {
-        const b = el('button', { class: 'seg-btn', 'aria-pressed': String(this.settings[key] === value), onclick: () => {
-          this.setSetting(key, value);
-          for (const x of group.children) x.setAttribute('aria-pressed', String(x === b));
-        } }, text);
-        group.append(b);
-      }
-      row.append(group);
-      return row;
-    };
-    this.sheetBody.replaceChildren(
-      el('div', { class: 'sheet-head' }, el('h2', {}, 'Ansicht'), el('button', { class: 'btn', onclick: () => this.toggleSheet(false) }, 'Fertig')),
-      seg('Doppelseite', 'spread', [['off', 'Aus'], ['auto', 'Automatisch'], ['on', 'Immer']]),
-      seg('Richtung (Serie)', 'rtl', [[false, 'Links → Rechts'], [true, 'Rechts → Links']]),
-      seg('Anpassen (Serie)', 'fit', [['page', 'Ganze Seite'], ['fill', 'Füllen'], ['width', 'Breite']]),
-      seg('Ränder', 'trim', [[false, 'Original'], [true, 'Abschneiden']]),
-    );
-    this.sheetBody.append(el('button', { class: 'btn', type: 'button', onclick: () => { this.toggleSheet(false); this.showHelp(); } }, 'Hilfe zur Bedienung'));
-    const chapters = this.comic.chapters || [];
-    if (chapters.length) {
-      const list = el('div', { class: 'chapters' });
-      chapters.forEach(c => list.append(el('button', { class: 'chapter', onclick: () => { this.toggleSheet(false); this.show(c.start); } },
-        el('span', {}, c.title), el('span', { class: 'muted' }, `ab Seite ${c.start + 1}`))));
-      this.sheetBody.append(el('h3', {}, 'Kapitel'), list);
-    }
-  }
-
+  /** Kapitelliste als Popover direkt über der Kapitel-Kachel. */
   toggleSheet(open) {
     this.sheet.hidden = !open;
-    if (open) { this.buildSheet(); clearTimeout(this.barTimer); }
+    if (!open) return;
+    clearTimeout(this.barTimer);
+    const chapters = this.comic.chapters || [];
+    const cur = this.chapterIndex();
+    this.sheetBody.replaceChildren(...chapters.map((c, i) => el('button', {
+      class: 'chapter', type: 'button', role: 'option', 'aria-selected': String(i === cur),
+      onclick: () => { this.toggleSheet(false); this.show(c.start); },
+    }, el('span', { class: 'ck' }, i === cur ? '✓' : ''), el('span', { class: 'ct' }, c.title), el('span', { class: 'muted' }, `S. ${c.start + 1}`))));
+    const r = this.tools.chapters.getBoundingClientRect(), vw = this.root.clientWidth, vh = this.root.clientHeight;
+    const w = Math.min(340, vw - 24);
+    this.sheetBody.style.width = w + 'px';
+    this.sheetBody.style.left = Math.max(12, Math.min(r.left, vw - w - 12)) + 'px';
+    this.sheetBody.style.bottom = (vh - r.top + 8) + 'px';
+    this.sheetBody.style.maxHeight = Math.max(160, r.top - 80) + 'px';
+    const curEl = this.sheetBody.querySelector('[aria-selected="true"]');
+    if (curEl) curEl.scrollIntoView({ block: 'center' });
   }
 
   // ------------------------------------------------------------------ Öffnen / Schließen
@@ -273,7 +273,7 @@ export class Reader {
     this.comic = comic;
     this.prefs = { ...prefs };
     this.settings = { ...this.defaults, ...this.prefs };
-    this.titleEl.textContent = title;
+    this.titleMain.textContent = title;
     this.slider.max = String(comic.pageCount);
     this.root.hidden = false;
     this.sheet.hidden = true;
@@ -549,6 +549,7 @@ export class Reader {
     const last = this.page + this.current.pages.length;
     this.slider.value = String(first);
     this.posEl.textContent = first === last ? `${first} / ${n}` : `${first}–${last} / ${n}`;
+    this.refreshChapter();
   }
 
   /** Tippen auf "12 / 48": Seitenzahl eintippen und springen. */
