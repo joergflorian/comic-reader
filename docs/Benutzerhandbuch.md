@@ -129,6 +129,8 @@ Nach einem **Sprung** um mehr als zwei Seiten (Schieber, Seitenzahl, Übersicht)
 | Richtung | L → R oder R → L (Manga) |
 | Ränder | Weiße oder schwarze Ränder automatisch abschneiden |
 
+Auf dem Handy (schmaler Bildschirm oder Querformat) ist „Anpassen“ eine einfache Kachel: jeder Tipp schaltet zur nächsten Anpassung weiter. Die Leiste ist dort niedriger, damit mehr von der Seite sichtbar bleibt.
+
 **Anpassen** und **Richtung** gelten je Serie, **Doppelseite** und **Ränder** überall. Das „?“ oben im Reader erklärt alle Symbole.
 
 ### Letzte Seite

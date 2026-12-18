@@ -151,6 +151,8 @@ export class Reader {
       chapters: tile('list', 'Kapitel', () => this.toggleSheet(!this.sheet.hidden ? false : true)),
       fit: el('div', { class: 'tile fit', role: 'group', 'aria-label': 'Anpassen' }, icon('maximize'),
         el('span', { class: 't-text' }, el('span', { class: 't-label' }, 'Anpassen'), el('span', { class: 't-seg' }, ...Object.values(this.fitBtns)))),
+      // Handy: Anpassen als einfache Kachel, die mit jedem Tipp zur nächsten Anpassung weiterschaltet (spart eine ganze Zeile)
+      fitCycle: Object.assign(tile('maximize', 'Anpassen', () => { const ks = Object.keys(FIT_SHORT), i = ks.indexOf(this.settings.fit || 'fill'); this.setSetting('fit', ks[(i + 1) % ks.length]); }), { className: 'tile fit-cycle' }),
       spread: tile('book-open', 'Doppelseite', () => this.setSetting('spread', SPREAD_NEXT[this.settings.spread] || 'auto')),
       rtl: tile('arrow-left-right', 'Richtung', () => this.setSetting('rtl', !this.settings.rtl)),
       trim: tile('crop', 'Ränder', () => this.setSetting('trim', !this.settings.trim)),
@@ -183,6 +185,7 @@ export class Reader {
   refreshTools() {
     const s = this.settings, t = this.tools;
     for (const [k, b] of Object.entries(this.fitBtns)) b.setAttribute('aria-pressed', String((s.fit || 'fill') === k));
+    t.fitCycle.valueEl.textContent = FIT_SHORT[s.fit || 'fill'];
     t.spread.valueEl.textContent = SPREAD_LABEL[s.spread] || 'Auto';
     t.spread.setAttribute('aria-pressed', String(s.spread !== 'off'));
     t.rtl.valueEl.textContent = s.rtl ? 'R → L' : 'L → R';
@@ -291,6 +294,7 @@ export class Reader {
     this.titleMain.textContent = title;
     this.slider.max = String(comic.pageCount);
     this.root.hidden = false;
+    document.documentElement.classList.add('reading');     // Hintergrund hinter dem Reader schwarz (iOS: Streifen unter der Home-Leiste)
     this.sheet.hidden = true;
     this.hideEnd();
     this.hideBack();
@@ -319,6 +323,7 @@ export class Reader {
     this.hideBack();
     this.allowSleep();
     this.root.hidden = true;
+    document.documentElement.classList.remove('reading');
     this.hooks.onClose && this.hooks.onClose();
     if (comic) { try { await comic.close(); } catch { /* ignorieren */ } }
   }

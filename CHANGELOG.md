@@ -1,5 +1,10 @@
 # Änderungen
 
+## 1.0.39 RC (2026-12-18)
+
+- Reader am Handy: Hintergrund hinter dem Reader ist schwarz (kein heller Streifen mehr unter der Home-Leiste); die untere Leiste ist niedriger (ca. 24 % statt 35 % der Höhe am iPhone, im Querformat 38 % statt 60 %). „Anpassen“ ist dort eine Kachel, die mit jedem Tipp weiterschaltet; auf dem iPad bleibt die Auswahl wie bisher
+- Doku angepasst
+
 ## 1.0.38 RC (2026-12-17)
 
 - „Alle Gruppen ein- oder ausklappen“ ist jetzt ein eigenes Doppelpfeil-Symbol in der Kopfzeile (links neben „Darstellung“, nur bei Gruppierung). Ist mindestens eine Gruppe offen, klappt der nächste Tipp alle zu, sonst alle auf. Der Eintrag im Darstellungs-Menü entfällt

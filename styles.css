@@ -250,6 +250,7 @@ button, select, input { font: inherit; color: inherit; }
 
 /* ---------- Reader ---------- */
 .reader { position: fixed; inset: 0; z-index: 20; background: #000; overflow: hidden; }
+html.reading, html.reading body { background: #000; }
 .stage { position: absolute; inset: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .content { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
 .content img { position: absolute; max-width: none; user-select: none; -webkit-user-drag: none; pointer-events: none; }
@@ -509,6 +510,21 @@ button, select, input { font: inherit; color: inherit; }
   font-size: 13px; color: var(--text); cursor: pointer; white-space: nowrap;
 }
 .t-seg button[aria-pressed=true] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+
+/* Handy (schmal oder Querformat): untere Leiste niedriger, damit mehr von der Seite bleibt */
+.tile.fit-cycle { display: none; }
+@media (max-width: 600px), (max-height: 500px) {
+  .bar.bottom { padding-bottom: calc(max(var(--safe-b), 8px) + 8px); }
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); }
+  .tile { min-height: 46px; padding: 4px 8px; gap: 6px; flex: none; }
+  .tile.fit { display: none; }
+  .tile.fit-cycle { display: flex; }
+  .tile.fit-cycle[hidden] { display: none; }
+  .t-value { font-size: 13px; }
+}
+@media (max-height: 500px) and (min-width: 600px) {
+  .tiles { grid-template-columns: repeat(6, 1fr); }
+}
 
 /* Kapitelliste als Popover */
 .pop-backdrop { background: transparent !important; }
