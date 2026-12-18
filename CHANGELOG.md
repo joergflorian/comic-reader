@@ -1,5 +1,11 @@
 # Änderungen
 
+## 1.0.40 RC (2026-12-18)
+
+- Einlesen eines Ordners mit Dateien, die nur in iCloud liegen: Dauert eine Datei länger als 4 Sekunden, steht in der Fortschrittsleiste „Wird aus iCloud geladen … 0:12 (1,3 GB): Name“ mit laufender Zeit, dazu der Knopf „Überspringen“. Übersprungene Dateien stehen unter „Nicht lesbare Dateien“ und werden beim nächsten Verbinden erneut versucht
+- Meldet iOS einen Lesefehler, erklärt die Meldung jetzt, dass die Datei nicht geladen oder offline ist („Jetzt laden“ in der Dateien-App)
+- Hilfe und Handbuch ergänzt
+
 ## 1.0.39 RC (2026-12-18)
 
 - Reader am Handy: Hintergrund hinter dem Reader ist schwarz (kein heller Streifen mehr unter der Home-Leiste); die untere Leiste ist niedriger (ca. 24 % statt 35 % der Höhe am iPhone, im Querformat 38 % statt 60 %). „Anpassen“ ist dort eine Kachel, die mit jedem Tipp weiterschaltet; auf dem iPad bleibt die Auswahl wie bisher

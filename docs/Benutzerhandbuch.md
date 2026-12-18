@@ -37,6 +37,7 @@ Wichtig zu wissen:
 - Beim Verbinden werden **neue** Comics eingelesen (Cover, Seitenzahl, Titel), **bekannte** nur wieder verbunden. Das Einlesen kann bei vielen Comics etwas dauern, der Bildschirm bleibt währenddessen an.
 - **Umbenannte Dateien** erkennt die App an der Dateigröße. Der Lesestand bleibt erhalten. Ist die Zuordnung nicht eindeutig (zwei Dateien mit gleicher Größe), rät die App nicht.
 - Liegt eine Datei nur in iCloud und ist nicht geladen, dauert das erste Öffnen länger. Die App zeigt dann einen Hinweis.
+- Beim Einlesen eines Ordners erscheint nach wenigen Sekunden „*Name* (1,3 GB) wird aus iCloud geladen … 0:42“. Mit **Überspringen** geht es mit der nächsten Datei weiter. Die übersprungene Datei steht unter *Ansicht → Nicht lesbare Dateien* und wird beim nächsten Verbinden erneut versucht. Am sichersten: vorher in der Dateien-App den Ordner lange drücken → **Jetzt laden**.
 - Ist in einem Ordner die Datei `comicreader-backup.json` (siehe [Sicherung](#6-sicherung-und-daten)), wird sie beim Verbinden automatisch eingespielt.
 
 ## 3. Die Bibliothek

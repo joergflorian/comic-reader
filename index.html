@@ -37,7 +37,10 @@
   <section id="shelf" class="shelf" aria-label="Weiterlesen" hidden></section>
 
   <div id="progress" class="progress-bar" role="status" aria-live="polite" hidden>
-    <div class="progress-text"></div>
+    <div class="progress-head">
+      <div class="progress-text"></div>
+      <button id="skipBtn" class="btn small" type="button" hidden>Überspringen</button>
+    </div>
     <progress max="1" value="0"></progress>
   </div>
   <div id="grid" class="groups"></div>

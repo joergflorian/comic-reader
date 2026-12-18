@@ -812,7 +812,7 @@ function openHelp() {
         ['Nach jedem Neustart:', 'den Ordner einmal erneut wählen. Safari erlaubt keinen dauerhaften Zugriff. Fortschritt, Cover und Einstellungen bleiben erhalten.'],
         ['Neue und umbenannte Comics:', 'Ordner erneut wählen. Neue werden eingelesen, bekannte nur wieder verbunden. Umbenannte Dateien erkennt die App an der Dateigröße, der Lesestand bleibt.'],
         ['Formate:', 'CBZ, ZIP, CBR (RAR4 und RAR5) und PDF. Solide oder verschlüsselte RAR-Archive gehen nicht, sie stehen dann unter Mehr → „Nicht lesbare Dateien“.'],
-        ['iCloud:', 'Liegt eine Datei nur in der Cloud, kann das erste Öffnen dauern. Während des Einlesens bleibt der Bildschirm an.']),
+        ['iCloud:', 'Liegt eine Datei nur in der Cloud, lädt iOS sie erst beim Lesen, das dauert bei 1–2 GB eine Weile. Die App zeigt dann „wird aus iCloud geladen“ mit einer Zeit und den Knopf „Überspringen“. Am sichersten: in der Dateien-App den Ordner lange drücken → „Jetzt laden“ und warten, dann erst verbinden. Während des Einlesens bleibt der Bildschirm an.']),
       part('Bibliothek',
         ['Weiterlesen:', 'oben das zuletzt gelesene Comic groß, daneben weitere angefangene (eines pro Serie). „Alle ›“ zeigt alle angefangenen.'],
         ['Filter und Suche:', 'Alle, Ungelesen, Angefangen, Gelesen. „Neu“ erscheint, wenn beim Ordner-Verbinden neue Comics dazugekommen sind (bis du sie öffnest oder unter Mehr die Markierung entfernst). Die Lupe sucht in Titel, Dateiname, Serie und Ordner.'],
@@ -966,7 +966,7 @@ function clearProblem(name) {
 function openProblems() {
   const list = getProblems();
   openSheet('Nicht lesbare Dateien',
-    el('p', { class: 'muted small' }, 'Diese Dateien konnten nicht gelesen werden. Solide oder verschlüsselte RAR-Archive lassen sich mit dem PC-Skript tools/cbr2cbz.mjs verlustfrei in CBZ umpacken.'),
+    el('p', { class: 'muted small' }, 'Diese Dateien konnten nicht gelesen oder wurden übersprungen. Liegt eine Datei nur in iCloud: in der Dateien-App den Ordner lange drücken → „Jetzt laden“, dann den Ordner erneut verbinden. Solide oder verschlüsselte RAR-Archive lassen sich mit dem PC-Skript tools/cbr2cbz.mjs verlustfrei in CBZ umpacken.'),
     el('div', { class: 'chapters' }, ...list.map(p => el('div', { class: 'problem' },
       el('strong', {}, p.name), el('span', { class: 'muted small' }, `${(p.size / 1048576).toFixed(0)} MB · ${p.reason}`)))),
     el('button', { class: 'btn', type: 'button', onclick: () => { setProblems([]); closeSheet(); } }, 'Liste leeren'));
@@ -974,11 +974,50 @@ function openProblems() {
 
 // ---------------------------------------------------------------- Import
 let markNewImports = false;      // gesetzt, wenn die Bibliothek schon Comics hatte: dann sind neue Dateien "Neu"
-async function importFile(file) {
+
+class SkippedError extends Error {}
+const SLOW_AFTER_S = 4;          // so lange darf eine Datei brauchen, bevor der iCloud-Hinweis erscheint
+const sizeText = bytes => bytes >= 1073741824 ? `${(bytes / 1073741824).toFixed(1).replace('.', ',')} GB` : `${Math.max(1, Math.round(bytes / 1048576))} MB`;
+let skipNow = null;
+$('#skipBtn').addEventListener('click', () => skipNow && skipNow());
+
+/**
+ * Führt die Arbeit an einer Datei aus. Dauert sie länger als ein paar Sekunden (iCloud lädt die Datei erst beim Lesen),
+ * erscheint ein Hinweis mit Sekundenzähler und der Knopf „Überspringen“. Überspringen wirft SkippedError und setzt ctx.skipped,
+ * damit die liegengebliebene Arbeit im Hintergrund nichts mehr speichert.
+ */
+async function withSlowHint(verb, i, n, file, work) {
+  const ctx = { skipped: false };
+  const base = `${verb} ${i + 1} von ${n}: ${file.name}`;
+  const t0 = now();
+  const btn = $('#skipBtn');
+  const skip = new Promise((_, reject) => { skipNow = () => { ctx.skipped = true; reject(new SkippedError('übersprungen')); }; });
+  skip.catch(() => {});
+  showProgress(base, i / n);
+  const tick = setInterval(() => {
+    const s = Math.round((now() - t0) / 1000);
+    if (s < SLOW_AFTER_S) return;
+    btn.hidden = false;
+    showProgress(`Wird aus iCloud geladen … ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} (${sizeText(file.size)}): ${file.name}`, i / n);
+  }, 1000);
+  try { return await Promise.race([work(ctx), skip]); }
+  finally { clearInterval(tick); skipNow = null; btn.hidden = true; }
+}
+
+// Lesefehler von iOS, wenn die Datei in iCloud liegt und nicht geladen werden kann
+const ICLOUD_HINT = 'Datei nicht geladen oder offline. In der Dateien-App den Ordner lange drücken → „Jetzt laden“.';
+function readReason(e) {
+  if (e instanceof UnsupportedComicError) return e.message;
+  if (e && (e.name === 'NotReadableError' || e.name === 'NotFoundError')) return ICLOUD_HINT;
+  return (e && e.message) || String(e);
+}
+
+async function importFile(file, ctx = { skipped: false }) {
   const t0 = now();
   const comic = await openComic(file);
   dlog(`Import: ${file.name} (${(file.size / 1048576).toFixed(0)} MB) geöffnet in ${ms(t0)}`);
   try {
+    if (ctx.skipped) throw new SkippedError('übersprungen');
     const t1 = now();
     // Ist die erste Seite defekt, die nächsten versuchen; sonst ohne Cover importieren (Nachbearbeiten holt es später nach)
     let coverData = null;
@@ -988,6 +1027,7 @@ async function importFile(file) {
     }
     dlog(`Import: Cover ${coverData ? 'erzeugt' : 'fehlt'} in ${ms(t1)}, gesamt ${ms(t0)}`);
     const meta = await comic.readMeta();
+    if (ctx.skipped) throw new SkippedError('übersprungen');
     const rec = {
       key: fileKey(file), name: file.name, size: file.size,
       title: comic.title || metaTitle(meta) || titleFromName(file.name),
@@ -1021,16 +1061,20 @@ async function backfillMeta() {
   if (!todo.length) return;
   dlog(`Nachbearbeiten: ${todo.length} Comics (Metadaten/Covers)`);
   for (const [i, rec] of todo.entries()) {
-    showProgress(`Ergänze ${i + 1} von ${todo.length}: ${rec.name}`, i / todo.length);
     let ok = false;
     try {
-      const comic = await openComic(handles.get(rec.key), { index: rec.index });
-      try {
-        if (!rec.metaChecked) applyMeta(rec, await comic.readMeta());
-        if (!rec.coverData) rec.coverData = await makeCoverData(await comic.getPage(0));
-        ok = true;
-      } finally { await comic.close(); }
-    } catch (e) { dlog(`Nachbearbeiten-Fehler: ${rec.name}: ${(e && e.message) || e}`, 'warn'); }
+      await withSlowHint('Ergänze', i, todo.length, { name: rec.name, size: rec.size }, async ctx => {
+        const comic = await openComic(handles.get(rec.key), { index: rec.index });
+        try {
+          if (!rec.metaChecked) { const meta = await comic.readMeta(); if (!ctx.skipped) applyMeta(rec, meta); }
+          if (!rec.coverData) { const cover = await makeCoverData(await comic.getPage(0)); if (!ctx.skipped) rec.coverData = cover; }
+          ok = !ctx.skipped;
+        } finally { await comic.close(); }
+      });
+    } catch (e) {
+      ok = false;
+      dlog(e instanceof SkippedError ? `Nachbearbeiten übersprungen: ${rec.name}` : `Nachbearbeiten-Fehler: ${rec.name}: ${(e && e.message) || e}`, 'warn');
+    }
     if (!ok && !rec.coverData && rec.metaChecked !== true) rec.metaChecked = false;      // nur nach erfolgreichem Lesen als erledigt zählen
     if (ok) rec.metaChecked = true;
     if (comics.includes(rec)) await putComic(rec).catch(dbFail);               // zwischenzeitlich entfernte nicht wieder anlegen
@@ -1090,7 +1134,7 @@ async function handleFiles(files) {
   const root = ((list.find(f => f.webkitRelativePath) || {}).webkitRelativePath || '').split('/')[0];
   if (root) localStorage.setItem('cr.folder', root);
   const folders = folderNames(list);
-  const errors = [];
+  const errors = [], skipped = [];
   const dirty = [];
   const fresh = [];
   let first = null;
@@ -1113,9 +1157,8 @@ async function handleFiles(files) {
   try {
     for (const [i, file] of fresh.entries()) {
       const key = fileKey(file);
-      showProgress(`Indexiere ${i + 1} von ${fresh.length}: ${file.name}`, i / fresh.length);
       try {
-        const rec = await importFile(file);
+        const rec = await withSlowHint('Indexiere', i, fresh.length, file, ctx => importFile(file, ctx));
         const folder = folders.get(file);
         if (folder) { rec.folder = folder; await putComic(rec); }          // leer = ohne Gruppe
         clearProblem(file.name);
@@ -1123,8 +1166,14 @@ async function handleFiles(files) {
         if (!(i % 5)) render();                          // Bibliothek wächst sichtbar mit
       } catch (e) {
         handles.delete(key);
-        const reason = e instanceof UnsupportedComicError ? e.message : (e && e.message) || String(e);
-        dlog(`Import-Fehler: ${file.name} (${(file.size / 1048576).toFixed(0)} MB): ${(e && e.name) || ''} ${reason}`, 'warn');
+        if (e instanceof SkippedError) {
+          dlog(`Import übersprungen: ${file.name} (${(file.size / 1048576).toFixed(0)} MB)`, 'warn');
+          skipped.push(file.name);
+          addProblem(file, 'übersprungen, noch nicht aus iCloud geladen');
+          continue;
+        }
+        const reason = readReason(e);
+        dlog(`Import-Fehler: ${file.name} (${(file.size / 1048576).toFixed(0)} MB): ${(e && e.name) || ''} ${(e && e.message) || ''}`, 'warn');
         errors.push(`${file.name}: ${reason}`);
         addProblem(file, reason);
       }
@@ -1138,7 +1187,8 @@ async function handleFiles(files) {
   showProgress(null);
   render();
   if (fresh.length) dlog(`Import fertig: ${fresh.length} neu, ${errors.length} Fehler`);
-  if (errors.length) toast(`${comicsN(errors.length)} nicht lesbar (Details unter „Ansicht“). ${errors[0]}`, { error: true });
+  if (errors.length) toast(`${comicsN(errors.length)} nicht lesbar${skipped.length ? `, ${skipped.length} übersprungen` : ''} (Details unter „Ansicht“). ${errors[0]}`, { error: true });
+  else if (skipped.length) toast(`${comicsN(skipped.length)} übersprungen (noch nicht aus iCloud geladen). Beim nächsten Verbinden wird erneut versucht. Details unter „Ansicht“.`, { error: true });
   else if (list.length > 1 || renamed) toast(`${comicsN(list.length)} verbunden${fresh.length ? `, ${fresh.length} neu indexiert` : ''}${renamed ? `, ${renamed} umbenannte erkannt (Lesestand bleibt)` : ''}.${restored ? ' ' + restoredText(restored) : ''}`);
   const wanted = pendingKey && comics.find(c => c.key === pendingKey);
   if (wanted && handles.has(wanted.key)) { pendingKey = resumeKey = null; return startReading(wanted); }
