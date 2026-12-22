@@ -25,7 +25,7 @@ Live: <https://joergflorian.github.io/comic-reader/>
 **Daten**
 - Lesestand, Cover und Einstellungen bleiben nach dem Neustart; nur der Dateizugriff muss neu verbunden werden (Safari-Grenze)
 - Sicherung als kleine Datei, mit Erinnerung; automatisch eingelesen, wenn sie im Comic-Ordner liegt
-- Eingebautes **Protokoll** für die Fehlersuche (Mehr → Protokoll)
+- Eingebautes **Protokoll** für die Fehlersuche (Mehr → Hilfe → Protokoll öffnen)
 
 ## Schnellstart
 

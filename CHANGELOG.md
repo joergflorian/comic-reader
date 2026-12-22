@@ -1,5 +1,15 @@
 # Änderungen
 
+## 1.0.42 RC (2026-12-22)
+
+- Bibliothek neu aufgebaut: Titel, Suche und „Mehr“ oben, darunter Filter, „Zuklappen“, „Darstellung“ und „Auswählen“ mit Beschriftung. Serien stehen nebeneinander, zugeklappte Serien als Stapel; „Weiterlesen“ zeigt die drei zuletzt gelesenen Comics
+- Menü am Comic mit vollem Namen, Markieren mit „Rückgängig“; entfernte Comics lassen sich zurückholen („Mehr“ → „Entfernte Comics“) und bleiben auch nach Umbenennen der Datei draußen
+- Listenansicht mit Knöpfen „Serie ändern“ und „Alle gelesen“ und kurzen Titeln; das Darstellungsmenü zeigt die aktuelle Wahl; am iPhone eigene Cover-Größen
+- Reader: geänderte Einstellungen sind markiert; die Karte „Nächster Band“ erscheint erst nach einem Tipp auf der letzten Seite; Escape schließt die Kapitelliste
+- Hilfe zum Aufklappen, das Protokoll ist dort erreichbar; Erinnerung an die Sicherung nach 14 Tagen
+- Filtern und Auswählen bei großen Bibliotheken deutlich schneller
+- Testserver liefert nur noch die Dateien der App aus
+
 ## 1.0.41 RC (2026-12-22)
 
 - Öffnen: Wer beim Laden des nächsten Bandes zurückgeht, bleibt in der Bibliothek. Lädt ein Comic nicht fertig (iCloud), kann man einfach ein anderes antippen

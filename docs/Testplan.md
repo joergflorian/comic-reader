@@ -28,7 +28,11 @@ Die Testdateien (CBZ, CBR, PDF) werden beim Lauf erzeugt (`tests/fixtures.mjs`).
 | Einlesen: Fehler, Überspringen, iCloud-Verzögerung | App wirkt kaputt | Browser |
 | Öffnen und Blättern, nächster Band | Kernfunktion | Browser |
 | Filter, Gruppen, Darstellung | Comics werden nicht gefunden | Browser |
+| Regal (Serien nebeneinander, Stapel), Menü am Band, Auswählen | Bibliothek nicht bedienbar | Browser |
+| Liste mit Gruppen-Knöpfen, Größen am Handy, Hilfe zum Aufklappen, Rahmen im Reader | Funktion nicht auffindbar | Browser |
+| Entfernen, Rückgängig, Zurückholen, Sicherung der Entfernten | Comics verschwinden oder tauchen wieder auf | Logik und Browser |
 | Dialoge, Tippflächen, VoiceOver-Namen | nicht bedienbar | Browser |
+| Testserver liefert nur die App aus (er ist im WLAN erreichbar) | Projektdaten einsehbar | Browser |
 | CBR (RAR4/RAR5), solide und verschlüsselte Archive | Datei unlesbar ohne Erklärung | Logik |
 
 ## Am Gerät prüfen (nicht automatisierbar)
@@ -40,6 +44,9 @@ Die Testdateien (CBZ, CBR, PDF) werden beim Lauf erzeugt (`tests/fixtures.mjs`).
 5. PDF aus iCloud öffnen.
 6. VoiceOver an: ein Comic öffnen, zwei Seiten weiter, zurück zur Bibliothek.
 7. Update: gelber Punkt, „Aktualisieren“, Ordner wählen, Comic geht auf derselben Seite auf.
+8. Regal quer und hochkant: Serien nebeneinander, „Forts.“ stimmt, Drehen baut sauber um, Scrollen bleibt flüssig bei vielen Comics.
+9. Drei Punkte und lang drücken öffnen das Menü am Band, ohne das Comic zu öffnen.
+10. Letzte Seite: erst ein Tipp holt die Karte mit dem nächsten Band.
 
 ## Noch nicht abgedeckt
 

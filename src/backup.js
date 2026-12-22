@@ -10,19 +10,22 @@ const FIELDS = ['key', 'name', 'size', 'title', 'format', 'pages', 'chapters', '
 const FILL = ['series', 'seriesManual', 'number', 'manga', 'folder'];           // nur ergänzen, wenn lokal leer
 
 // Nach key sortiert: sonst hinge der Fingerabdruck davon ab, ob die Liste gerade eingelesen oder aus der DB geladen wurde.
-export function buildBackup(comics, prefs, now = Date.now()) {
+export function buildBackup(comics, prefs, now = Date.now(), removed = []) {
+  const clean = (list, fields) => [...list].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+    .map(c => Object.fromEntries(fields.filter(f => c[f] !== undefined && c[f] !== null).map(f => [f, c[f]])));
   return {
     app: 'comic-reader',
     version: 1,
     exported: now,
     prefs,
-    comics: [...comics].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)).map(c => Object.fromEntries(FIELDS.filter(f => c[f] !== undefined && c[f] !== null).map(f => [f, c[f]]))),
+    comics: clean(comics, FIELDS),
+    ...(removed.length ? { removed: clean(removed, [...FIELDS, 'removed']) } : {}),
   };
 }
 
 /** Kurzer Fingerabdruck des Inhalts (ohne Zeitstempel): erkennt, ob sich seit der letzten Sicherung etwas geändert hat. */
 export function fingerprint(backup) {
-  const s = JSON.stringify([backup.comics, backup.prefs]);
+  const s = JSON.stringify([backup.comics, backup.prefs, ...(backup.removed ? [backup.removed] : [])]);
   let h = 5381;
   for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
   return String(h) + ':' + s.length;
@@ -34,6 +37,11 @@ export function parseBackup(text) {
   if (!data || data.app !== 'comic-reader' || !Array.isArray(data.comics)) throw new Error('Keine Sicherung dieser App.');
   if (data.version > 1) throw new Error('Die Sicherung stammt aus einer neueren Version der App.');
   data.comics = data.comics.map(cleanComic).filter(Boolean);
+  data.removed = (Array.isArray(data.removed) ? data.removed : []).map(r => {
+    const c = cleanComic(r);
+    if (c && Number.isFinite(r.removed)) c.removed = r.removed;
+    return c;
+  }).filter(Boolean);
   return data;
 }
 
@@ -57,13 +65,18 @@ function cleanComic(c) {
 /**
  * Führt eine Sicherung mit den lokalen Comics zusammen: Unbekannte Comics kommen dazu (ohne Cover),
  * bei bekannten gewinnt der jüngere Lesestand, fehlende Angaben werden ergänzt. Nichts wird gelöscht.
+ * Entfernte Comics (hier oder in der Sicherung) kommen nicht wieder dazu.
  */
-export function mergeBackup(local, data) {
+export function mergeBackup(local, data, localRemoved = []) {
   const byKey = new Map(local.map(c => [c.key, c]));
+  const removed = [...localRemoved];
+  const out = new Set(removed.map(c => c.key));
+  for (const r of data.removed || []) if (!byKey.has(r.key) && !out.has(r.key)) { removed.push(r); out.add(r.key); }
   const changed = [];
   let added = 0, updated = 0;
   for (const b of data.comics) {
     const c = byKey.get(b.key);
+    if (!c && out.has(b.key)) continue;
     if (!c) {
       const rec = { ...b, page: b.page || 0, lastRead: b.lastRead || 0, added: b.added || Date.now(), title: b.title || b.name, coverData: null };
       local = [...local, rec];
@@ -77,5 +90,5 @@ export function mergeBackup(local, data) {
     for (const f of FILL) if ((c[f] === undefined || c[f] === null || c[f] === '') && b[f] !== undefined && b[f] !== null) { c[f] = b[f]; touched = true; }
     if (touched) changed.push(c);
   }
-  return { comics: local, changed, added, updated };
+  return { comics: local, changed, added, updated, removed };
 }

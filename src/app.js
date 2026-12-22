@@ -40,7 +40,8 @@ const COMIC_RE = /\.(cbz|cbr|zip|rar|pdf)$/i;
 const FOLDER_PICK = 'webkitdirectory' in HTMLInputElement.prototype;   // Safari ab iOS 18.4
 const collapsed = new Set(JSON.parse(localStorage.getItem('cr.collapsed') || '[]'));
 const selected = new Set();
-const SIZES = { xs: 86, s: 118, m: 150, l: 200 };
+const SIZES = { xs: 72, s: 96, m: 122, l: 170 };          // Mindestbreite eines Covers je Stufe (bestimmt die Spaltenzahl)
+const PHONE_SIZES = { xs: 58, s: 76, m: 100, l: 150 };     // Handy: 5, 4, 3 und 2 Spalten
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 
 const state = {
@@ -56,13 +57,14 @@ const state = {
 
 // ---------------------------------------------------------------- Hilfsfunktionen
 let toastTimer = null;
-function toast(text, { error = false, sticky = false } = {}) {
+function toast(text, { error = false, sticky = false, action = null } = {}) {
   const t = $('#toast');
-  t.textContent = text;
+  t.replaceChildren(el('span', {}, text));
+  if (action) t.append(el('button', { class: 'btn', type: 'button', onclick: () => { t.hidden = true; action.run(); } }, icon(action.icon), action.label));
   t.classList.toggle('error', error);
   t.hidden = false;
   clearTimeout(toastTimer);
-  if (!sticky) toastTimer = setTimeout(() => { t.hidden = true; }, error ? 6000 : 2500);
+  if (!sticky) toastTimer = setTimeout(() => { t.hidden = true; }, action ? 8000 : error ? 6000 : 2500);
 }
 const hideToast = () => { $('#toast').hidden = true; };
 
@@ -170,7 +172,7 @@ async function migrateCovers() {
 let opener = null;
 function setModal(box) {
   const from = document.activeElement;
-  for (const id of ['#library', '#selbar']) $(id).inert = !!box;
+  $('#library').inert = !!box;
   if (box) {
     if (!opener && from !== document.body) opener = from;
     box.setAttribute('tabindex', '-1');
@@ -215,10 +217,10 @@ function segRow(label, value, options, onPick) {
 // ---------------------------------------------------------------- Bibliothek anzeigen
 const FILTERS = [
   ['all', 'Alle', () => true],
+  ['new', 'Neu', c => c.isNew && !c.lastRead],       // erscheint nur, solange es Neues gibt
   ['unread', 'Ungelesen', c => !c.lastRead],
   ['progress', 'Angefangen', c => c.lastRead > 0 && !isRead(c)],
   ['read', 'Gelesen', c => isRead(c)],
-  ['new', 'Neu', c => c.isNew && !c.lastRead],       // erscheint nur, solange es Neues gibt
 ];
 
 function visibleComics() {
@@ -244,6 +246,17 @@ async function setRead(list, read) {
   render();
 }
 
+/** Markieren aus dem Menü eines Comics: die Seite, bei der man war, lässt sich zurückholen. */
+async function setReadUndoable(c, read, text) {
+  const before = { page: c.page, lastRead: c.lastRead, isNew: c.isNew };
+  await setRead([c], read);
+  toast(`„${shortTitle(c.title)}“ ${text}`, { action: { icon: 'undo-2', label: 'Rückgängig', run: async () => {
+    Object.assign(c, before);
+    await putComic(c).catch(dbFail);
+    render();
+  } } });
+}
+
 // Gruppierungsarten: liefert für ein Comic den Gruppennamen; "order" sortiert die Gruppen, "inner" die Comics darin
 const NO_FOLDER = 'Ohne Ordner', SINGLES = 'Einzelbände';
 const STATUS_ORDER = ['Angefangen', 'Ungelesen', 'Gelesen'];
@@ -257,7 +270,7 @@ const GROUPINGS = {
 
 function isGrouped() { return state.group in GROUPINGS && (state.group !== 'folder' || comics.some(c => c.folder)); }
 
-function groupComics(list, mode) {
+function groupComics(list, mode, mergeSingles = state.view === 'list') {
   const g = GROUPINGS[mode];
   let groups = new Map();
   if (g.key) {
@@ -284,7 +297,7 @@ function groupComics(list, mode) {
       groups.get(name).push(c);
     }
   }
-  if (g.singles) {                                   // Serien mit nur einem Band in einer Sammelgruppe zusammenfassen
+  if (g.singles && mergeSingles) {                   // Liste: Serien mit nur einem Band in einer Sammelgruppe zusammenfassen
     const singles = [];
     for (const [name, items] of [...groups]) if (items.length === 1) { singles.push(items[0]); groups.delete(name); }
     if (singles.length) groups.set(SINGLES, singles);
@@ -307,7 +320,7 @@ const hidingRead = () => state.readMode === 'hide' && state.filter !== 'read' &&
 
 function render() {
   rebuildSeries();
-  $('#library').style.setProperty('--card-min', (SIZES[state.size] || 150) + 'px');
+  countSeries();
   $('#library').dataset.size = state.size;
   $('#library').classList.toggle('selecting', state.select);
   if (state.filter === 'new' && !comics.some(FILTERS.find(f => f[0] === 'new')[2])) { state.filter = 'all'; localStorage.setItem('cr.filter', 'all'); }   // muss vor dem Aufbau der Liste passieren
@@ -318,21 +331,24 @@ function render() {
   const hiddenN = full.length - list.length;
   const showAll = el('button', { class: 'btn', type: 'button', onclick: () => setReadMode('dim') }, 'Einblenden');
   const hint = hiddenN ? el('p', { class: 'muted none hidden-hint' }, `${comicsN(hiddenN)} gelesen und ausgeblendet. `, showAll) : null;
+  lastCols = columns();
+  selectionPainters = [];
   if (!list.length && comics.length) {
-    grid.replaceChildren(hiddenN ? el('p', { class: 'muted none' }, 'Alles gelesen ✓ ', showAll) : el('p', { class: 'muted none' }, 'Keine Comics in dieser Ansicht.'));
-  } else if (!isGrouped()) {
-    grid.replaceChildren(...[container(list), hint].filter(Boolean));
+    grid.replaceChildren(hiddenN ? el('p', { class: 'muted none' }, 'Alles gelesen. ', showAll)
+      : el('p', { class: 'muted none' }, 'Keine Comics in dieser Ansicht. ', el('button', { class: 'btn', type: 'button', onclick: resetView }, 'Suche und Filter zurücksetzen')));
   } else {
-    const sections = [];
-    const section = (name, items, key, opts) => {
-      const open = !collapsed.has(key);
-      sections.push(el('section', { class: 'group' }, groupHeader(name, items, key, opts), open ? container(items) : null));
-    };
-    for (const [name, items] of groupComics(full, state.group)) {
-      const visible = hide ? items.filter(c => !isRead(c)) : items;
-      if (visible.length) section(name, visible, state.group + ':' + name, { all: items });   // Kopfzeile zählt weiter alle Bände
+    const groups = isGrouped() ? groupComics(full, state.group)
+      .map(([name, items]) => makeGroup(name, items, hide ? items.filter(c => !isRead(c)) : items))
+      .filter(g => g.visible.length) : null;
+    let body;
+    if (state.view === 'list') {
+      body = groups
+        ? groups.map(g => el('section', { class: 'group' }, groupHeader(g.name, g.visible, g.key, { all: g.all }), collapsed.has(g.key) ? null : listOf(g.visible)))
+        : [listOf(list)];
+    } else {
+      body = [groups ? flow(groups, lastCols) : el('div', { class: 'shelfgrid', style: `--cols:${lastCols}` }, ...list.map(c => card(c, shortTitle(c.title) + pageSuffix(c))))];
     }
-    grid.replaceChildren(...[...sections, hint].filter(Boolean));
+    grid.replaceChildren(...[...body, hint].filter(Boolean));
   }
   $('#empty').hidden = comics.length > 0;
   renderFilters();
@@ -342,9 +358,149 @@ function render() {
   renderSelbar();
 }
 
+function resetView() {
+  state.query = $('#search').value = '';
+  state.filter = 'all';
+  localStorage.setItem('cr.filter', 'all');
+  render();
+}
+
+// ---------------------------------------------------------------- Regal: Serien nebeneinander in einem Raster
+let lastCols = 0;
+function columns() {
+  const w = $('#grid').clientWidth || innerWidth - 40;
+  const gap = innerWidth <= 700 ? 14 : 20;
+  const sizes = innerWidth <= 500 ? PHONE_SIZES : SIZES;           // iPad im Split View behält seine Größen
+  return Math.max(2, Math.floor((w + gap) / ((sizes[state.size] || sizes.m) + gap)));
+}
+
+let seriesTotals = new Map();                       // Bände je Serie in der ganzen Bibliothek (nicht nur in der Ansicht)
+function countSeries() {
+  seriesTotals = new Map();
+  for (const c of comics) { const k = groupKey(seriesName(c)); seriesTotals.set(k, (seriesTotals.get(k) || 0) + 1); }
+}
+const isSingle = items => state.view !== 'list' && state.group === 'series' && seriesTotals.get(groupKey(seriesName(items[0]))) === 1;
+const pageSuffix = c => c.lastRead && !isRead(c) ? ` · S.\u00a0${c.page + 1}` : '';     // die Seitenzahl bleibt bei „S.“
+
+function makeGroup(name, all, visible) {
+  const series = state.group === 'series';
+  const readN = all.filter(isRead).length;
+  const count = readN ? `${readN} von ${all.length} gelesen` : series ? `${all.length} ${all.length === 1 ? 'Band' : 'Bände'}` : comicsN(all.length);
+  const numbers = new Map();
+  if (series) for (const c of all) { const n = volOf(c); if (n != null) numbers.set(n, (numbers.get(n) || 0) + 1); }
+  // Unter dem Cover steht nur "Band n"; ist die Nummer doppelt oder unbekannt, der Kurztitel
+  const label = c => {
+    const n = series ? volOf(c) : null, short = shortTitle(c.title);
+    const base = n != null && numbers.get(n) === 1 ? `Band ${n}` : short === name ? `${c.pages} Seiten` : short;
+    return base + pageSuffix(c);
+  };
+  return { name, key: state.group + ':' + name, all, visible, count, label, single: isSingle(all) };
+}
+
+function toggleFold(key) {
+  if (collapsed.has(key)) collapsed.delete(key); else collapsed.add(key);
+  saveCollapsed();
+  render();
+}
+const foldButton = (g, withCount) => el('button', { class: 'group-title', type: 'button', 'aria-expanded': String(!collapsed.has(g.key)), onclick: () => toggleFold(g.key) },
+  el('span', { class: 'chev', 'aria-hidden': 'true' }, icon('chevron-down')), el('span', { class: 'name' }, g.name), withCount ? el('span', { class: 'count' }, g.count) : null);
+
+let selectionPainters = [];                          // Kopfzeilen und Stapel, die ihren Auswahlzustand zeigen (je Aufbau neu)
+const toggleAll = list => {
+  const all = list.every(c => selected.has(c.key));
+  for (const c of list) all ? selected.delete(c.key) : selected.add(c.key);
+  selectionChanged(list);
+};
+
+/** Nur die Auswahl neu zeichnen: die Bibliothek bleibt stehen (bei hunderten Comics sonst spürbar träge). */
+function paintSelection(changed = comics) {
+  $('#library').classList.toggle('selecting', state.select);
+  for (const c of changed) {
+    const node = cardNodes.get(c);
+    if (node && node.li.isConnected) updateCard(node, c);
+  }
+  for (const paint of selectionPainters) paint();
+}
+
+/** Die Liste hat je nach Modus andere Kopfzeilen und wird deshalb ganz neu aufgebaut. */
+function selectionChanged(changed) {
+  if (state.view === 'list') return render();
+  paintSelection(changed);
+  renderSelbar();
+}
+
+/** Auswahlmodus an oder aus. */
+function selectModeChanged() {
+  if (state.view === 'list') return render();
+  paintSelection();
+  renderFilters();
+  renderHeader();
+  renderShelf();
+  renderSelbar();
+}
+
+/** Verteilt die Gruppen lückenlos auf die Spalten. Eine Serie, die nicht mehr in die Reihe passt, läuft in der nächsten weiter. */
+function flow(groups, cols) {
+  const cells = [];
+  let used = 0;
+  for (const g of groups) {
+    if (!g.single && collapsed.has(g.key)) {
+      if (used >= cols) used = 0;
+      cells.push(closedGroup(g, used + 1));
+      used++;
+      continue;
+    }
+    const n = g.visible.length;
+    if (n > 1 && cols - used === 1) used = 0;             // keine Serie mit nur einem Platz am Reihenende beginnen
+    for (let i = 0; i < n;) {
+      if (used >= cols) used = 0;
+      const k = Math.min(n - i, cols - used);
+      cells.push(segment(g, i, k, used + 1, i + k < n));
+      i += k; used += k;
+    }
+  }
+  return el('div', { class: 'shelfgrid', style: `--cols:${cols}` }, ...cells);
+}
+
+function segment(g, from, k, start, more) {
+  const cont = from > 0;
+  const head = el('div', { class: 'sg-head' }, cont ? el('span', { class: 'sg-cont' }, g.name + ' ', el('small', {}, 'Forts.'))
+    : g.single ? el('div', { class: 'group-title' }, el('span', { class: 'name' }, g.name))
+    : foldButton(g, k > 1));
+  if (!cont && !g.single && k > 1) {
+    const button = el('button', { class: 'sg-all', type: 'button', onclick: () => toggleAll(g.visible) });
+    const paint = () => { button.textContent = g.visible.every(c => selected.has(c.key)) ? 'Abwählen' : 'Alle wählen'; };
+    paint();
+    selectionPainters.push(paint);
+    head.append(button);
+  }
+  return el('section', { class: 'sgroup' + (cont ? ' from' : '') + (more ? ' to' : '') + (k === 1 ? ' narrow' : ''), style: `grid-column:${start} / span ${k};--k:${k}` },
+    head, el('div', { class: 'sg-cards' }, ...g.visible.slice(from, from + k).map(c => card(c, g.label(c)))));
+}
+
+// Zugeklappt: ein Stapel mit dem nächsten ungelesenen Band
+function closedGroup(g, start) {
+  const next = g.visible.find(c => !isRead(c)) || g.visible[0];
+  const cover = coverEl(next), mark = el('span', { class: 'check', 'aria-hidden': 'true' });
+  cover.append(mark);
+  const stack = el('button', { class: 'stack', type: 'button', onclick: () => (state.select ? toggleAll(g.visible) : toggleFold(g.key)) },
+    el('i'), el('i'), cover, el('span', { class: 'card-label' }, g.count));
+  const paint = () => {
+    const sel = state.select && g.visible.every(c => selected.has(c.key));
+    stack.classList.toggle('selected', sel);
+    mark.classList.toggle('on', sel);
+    mark.replaceChildren(...(sel ? [icon('check-check')] : []));
+    stack.setAttribute('aria-label', state.select ? `${g.name} auswählen` : `${g.name} aufklappen`);
+  };
+  paint();
+  selectionPainters.push(paint);
+  return el('section', { class: 'sgroup closed narrow', style: `grid-column:${start} / span 1` },
+    el('div', { class: 'sg-head' }, foldButton(g, false)), stack);
+}
+
 function renderFilters() {
   const box = $('#filters');
-  box.hidden = !comics.length;
+  box.hidden = !comics.length || state.select;
   const newN = comics.filter(FILTERS.find(f => f[0] === 'new')[2]).length;
   box.replaceChildren(...FILTERS.filter(([key]) => key !== 'new' || newN).map(([key, label, fn]) =>
     el('button', {
@@ -358,30 +514,26 @@ function groupHeader(name, list, key, { markable = true, all = list } = {}) {
   const readN = all.filter(isRead).length;
   const title = el('button', {
     class: 'group-title', type: 'button', 'aria-expanded': String(!collapsed.has(key)),
-    onclick: () => {
-      if (collapsed.has(key)) collapsed.delete(key); else collapsed.add(key);
-      localStorage.setItem('cr.collapsed', JSON.stringify([...collapsed]));
-      render();
-    },
-  }, el('span', { class: 'chev', 'aria-hidden': 'true' }, '▾'), el('span', { class: 'name' }, name),
-  el('span', { class: 'count' }, readN ? `${readN} von ${all.length} gelesen` : String(all.length)));
+    onclick: () => toggleFold(key),
+  }, el('span', { class: 'chev', 'aria-hidden': 'true' }, icon('chevron-down')), el('span', { class: 'name' }, name),
+  el('span', { class: 'count' }, readN ? `${readN} von ${all.length} gelesen` : state.group === 'series' ? `${all.length} ${all.length === 1 ? 'Band' : 'Bände'}` : comicsN(all.length)));
   const head = el('div', { class: 'group-head' }, title);
 
   if (markable && state.select) {
     const all = list.every(c => selected.has(c.key));
     head.append(el('button', {
       class: 'group-action', type: 'button',
-      onclick: () => { for (const c of list) all ? selected.delete(c.key) : selected.add(c.key); render(); },
+      onclick: () => toggleAll(list),
     }, all ? 'Abwählen' : 'Alle wählen'));
   } else if (markable) {
     if (state.group === 'series' && name !== SINGLES) {
       head.append(el('button', {
-        class: 'group-action', type: 'button', 'aria-label': `Serie „${name}“ ändern oder zusammenführen`, title: 'Serie ändern oder zusammenführen',
+        class: 'group-action', type: 'button', 'aria-label': `Serie ändern: „${name}“ bearbeiten oder zusammenführen`, title: 'Serie ändern oder zusammenführen',
         onclick: () => openSeriesSheet(all),
-      }, icon('pencil')));
+      }, icon('pencil'), 'Serie ändern'));
     }
     const unread = list.filter(c => !isRead(c));
-    const label = unread.length ? `${comicsN(unread.length)} in „${name}“ als gelesen markieren` : `Alle in „${name}“ als ungelesen zurücksetzen`;
+    const label = unread.length ? `Alle gelesen: ${comicsN(unread.length)} in „${name}“ als gelesen markieren` : `Alle ungelesen: „${name}“ zurücksetzen`;
     head.append(el('button', {
       class: 'group-action', type: 'button', 'aria-label': label, title: label,
       onclick: () => {
@@ -390,106 +542,153 @@ function groupHeader(name, list, key, { markable = true, all = list } = {}) {
           : `${comicsN(list.length)} in „${name}“ als ungelesen zurücksetzen? Der Lesefortschritt geht dabei verloren.`;
         if (confirm(msg)) setRead(unread.length ? unread : list, !!unread.length);
       },
-    }, icon(unread.length ? 'check-check' : 'rotate-ccw')));
+    }, icon(unread.length ? 'check-check' : 'rotate-ccw'), unread.length ? 'Alle gelesen' : 'Alle ungelesen'));
   }
   return head;
 }
 
-const container = items => el('div', { class: state.view === 'list' ? 'list' : 'grid' }, ...items.map(card));
+const listOf = items => el('div', { class: 'list' }, ...items.map(c => card(c)));
 
-function card(c) {
-  const linked = handles.has(c.key);
-  const sel = state.select && selected.has(c.key);
-  const li = el('div', { class: 'card' + (linked ? '' : ' offline') + (sel ? ' selected' : '') + (state.readMode === 'dim' && isRead(c) ? ' read' : ''), 'data-key': c.key });
+const progressPercent = c => c.lastRead && !isRead(c) ? (c.pages > 1 ? Math.round(100 * Math.min(c.page + 1, c.pages) / c.pages) : 0) : null;
 
-  const open = el('button', { class: 'card-open', type: 'button', 'aria-label': `${c.title} ${state.select ? 'auswählen' : 'öffnen'}` });
+function coverImg(c) {
+  const img = new Image();
+  img.alt = '';
+  img.decoding = 'async';
+  img.onerror = () => {                       // Bild nicht darstellbar: entfernen, beim nächsten Verbinden neu erzeugen
+    img.remove();
+    if (c.coverData) { c.coverData = null; putComic(c).catch(dbFail); dlog(`Cover kaputt: ${c.name}`, 'warn'); }
+  };
+  img.src = c.coverData;
+  return img;
+}
+
+/** Cover für den Stapel einer zugeklappten Gruppe. */
+function coverEl(c) {
+  const cover = el('div', { class: 'cover' });
+  if (c.coverData) cover.append(coverImg(c));
+  const pct = progressPercent(c);
+  if (pct != null) cover.append(el('div', { class: 'progress' }, el('i', { style: `width:${pct}%` })));
+  return cover;
+}
+
+const cardNodes = new WeakMap();              // Datensatz -> fertige Karte, wird bei jedem Aufbau wiederverwendet
+
+function buildCard(c) {
+  const node = { img: null, src: null, mark: null, kind: '', bar: null, text: '' };
+  const menu = el('button', { class: 'card-menu', type: 'button', onclick: () => openCardMenu(c, menu) }, icon('ellipsis'));
+  const open = el('button', { class: 'card-open', type: 'button' });
   // Lange drücken öffnet das Menü, kurzes Tippen öffnet das Comic
   let lpTimer = null, lpFired = false, sx = 0, sy = 0;
   const cancelLp = () => clearTimeout(lpTimer);
   open.addEventListener('pointerdown', e => {
+    lpFired = false;                          // die Karte lebt weiter: ein altes "lang gedrückt" darf den Tipp nicht schlucken
     if (state.select) return;
-    lpFired = false; sx = e.clientX; sy = e.clientY;
-    lpTimer = setTimeout(() => { lpFired = true; openCardMenu(c); }, 550);
+    sx = e.clientX; sy = e.clientY;
+    lpTimer = setTimeout(() => { lpFired = true; openCardMenu(c, menu); }, 550);
   });
   open.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - sx, e.clientY - sy) > 10) cancelLp(); });
   for (const t of ['pointerup', 'pointercancel', 'pointerleave']) open.addEventListener(t, cancelLp);
   open.addEventListener('contextmenu', e => e.preventDefault());
   open.addEventListener('click', () => {
     if (lpFired) { lpFired = false; return; }
-    if (state.select) { selected.has(c.key) ? selected.delete(c.key) : selected.add(c.key); render(); return; }
+    if (state.select) { selected.has(c.key) ? selected.delete(c.key) : selected.add(c.key); selectionChanged([c]); return; }
     openFromLibrary(c.key);
   });
-
   const cover = el('div', { class: 'cover' });
-  if (c.coverData) {
-    const img = new Image();
-    img.alt = '';
-    img.decoding = 'async';
-    img.onerror = () => {                       // Bild nicht darstellbar: entfernen, beim nächsten Verbinden neu erzeugen
-      img.remove();
-      if (c.coverData) { c.coverData = null; putComic(c).catch(dbFail); dlog(`Cover kaputt: ${c.name}`, 'warn'); }
-    };
-    img.src = c.coverData;
-    cover.append(img);
-  }
-  if (state.select) cover.append(el('span', { class: 'check' + (sel ? ' on' : ''), 'aria-hidden': 'true' }, sel ? '✓' : ''));
-  else if (isRead(c)) cover.append(el('span', { class: 'done', 'aria-label': 'Gelesen' }, '✓'));
-  else if (c.isNew && !c.lastRead) cover.append(el('span', { class: 'new-badge' }, 'Neu'));
-  if (c.lastRead && !isRead(c)) {
-    const pct = c.pages > 1 ? Math.round(100 * Math.min(c.page + 1, c.pages) / c.pages) : 0;
-    cover.append(el('div', { class: 'progress' }, el('i', { style: `width:${pct}%` })));
-  }
-
-  const meta = c.lastRead ? `Seite ${c.page + 1} von ${c.pages} · ${formatLabel(c.format)}` : `${c.pages} Seiten · ${formatLabel(c.format)}`;
-  const extra = [seriesName(c) !== c.title ? seriesName(c) : '', c.folder, c.size < 1048576 ? '<1 MB' : `${(c.size / 1048576).toFixed(0)} MB`].filter(Boolean).join(' · ');
-  open.append(cover, el('div', { class: 'card-text' }, el('div', { class: 'card-title' }, c.title), el('div', { class: 'card-meta' }, meta), el('div', { class: 'card-extra' }, extra)));
-  li.append(open);
-  if (!state.select) {
-    li.append(el('button', { class: 'card-menu', type: 'button', 'aria-label': `${c.title}: Menü`, onclick: () => openCardMenu(c) }, '⋯'));
-  }
-  return li;
+  const label = el('div', { class: 'card-label' }), title = el('div', { class: 'card-title' }), meta = el('div', { class: 'card-meta' }), extra = el('div', { class: 'card-extra' });
+  open.append(cover, el('div', { class: 'card-text' }, label, title, meta, extra));
+  return Object.assign(node, { li: el('div', {}, open, menu), open, menu, cover, label, title, meta, extra });
 }
 
-function openCardMenu(c) {
+const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+
+function updateCard(node, c) {
+  const sel = state.select && selected.has(c.key);
+  node.li.className = 'card' + (handles.has(c.key) ? '' : ' offline') + (sel ? ' selected' : '') + (state.readMode === 'dim' && isRead(c) ? ' read' : '');
+  node.li.setAttribute('data-key', c.key);
+  node.open.setAttribute('aria-label', `${c.title} ${state.select ? 'auswählen' : 'öffnen'}`);
+  node.menu.setAttribute('aria-label', `${c.title}: Menü`);
+  node.menu.hidden = state.select;
+
+  if (node.src !== c.coverData) {
+    if (node.img) node.img.remove();
+    node.img = c.coverData ? coverImg(c) : null;
+    if (node.img) node.cover.prepend(node.img);
+    node.src = c.coverData;
+  }
+  const pct = progressPercent(c);
+  if (pct == null) { if (node.bar) { node.bar.remove(); node.bar = null; } }
+  else {
+    if (!node.bar) { node.bar = el('div', { class: 'progress' }, el('i')); node.cover.append(node.bar); }
+    node.bar.firstChild.style.width = pct + '%';
+  }
+  const kind = state.select ? (sel ? 'on' : 'check') : isRead(c) ? 'done' : c.isNew && !c.lastRead ? 'new' : '';
+  if (kind !== node.kind) {
+    if (node.mark) node.mark.remove();
+    node.mark = kind === 'done' ? el('span', { class: 'done', role: 'img', 'aria-label': 'Gelesen' }, icon('check-check'))
+      : kind === 'new' ? el('span', { class: 'new-badge' }, 'Neu')
+      : kind ? el('span', { class: 'check' + (sel ? ' on' : ''), 'aria-hidden': 'true' }, sel ? icon('check-check') : null) : null;
+    if (node.mark) node.cover.append(node.mark);
+    node.kind = kind;
+  }
+  setText(node.label, node.text);
+  setText(node.title, shortTitle(c.title));                // der volle Name steht im Menü des Comics
+  setText(node.meta, isRead(c) ? 'Gelesen' : c.lastRead ? `Seite ${c.page + 1} von ${c.pages}` : `${c.pages} Seiten`);
+  setText(node.extra, [state.group !== 'series' && seriesName(c) !== c.title ? seriesName(c) : '', c.folder, c.size < 1048576 ? '<1 MB' : `${(c.size / 1048576).toFixed(0)} MB`].filter(Boolean).join(' · '));
+}
+
+/** Die Karte eines Comics; label ist die kurze Zeile unter dem Cover im Raster. */
+function card(c, label = '') {
+  let node = cardNodes.get(c);
+  if (!node) { node = buildCard(c); cardNodes.set(c, node); }
+  node.text = label;
+  updateCard(node, c);
+  return node.li;
+}
+
+/** Kleines Menü am Band (drei Punkte oder lang drücken). */
+function openCardMenu(c, anchor) {
   const read = isRead(c);
-  const info = [c.name, `${(c.size / 1048576).toFixed(0)} MB`, `${c.pages} Seiten`, c.folder].filter(Boolean).join(' · ');
-  openSheet(c.title,
-    el('p', { class: 'muted small' }, info),
-    choice(read ? 'Als ungelesen markieren' : 'Als gelesen markieren', '', () => { closeSheet(); setRead([c], !read); }),
-    c.lastRead && !read ? choice('Lesefortschritt zurücksetzen', 'Beginnt wieder bei Seite 1', () => { closeSheet(); setRead([c], false); }) : null,
-    choice('Serie ändern', `Jetzt: ${seriesName(c)}`, () => openSeriesSheet([c])),
-    choice('Aus Bibliothek entfernen', 'Die Datei selbst bleibt unverändert', () => { closeSheet(); removeComic(c); }, 'danger'));
+  const info = [`${c.pages} Seiten`, sizeText(c.size), c.folder].filter(Boolean).join(' · ');
+  const run = fn => () => { closeLpop(); fn(); };
+  openLpop(anchor, 'cardmenu', [
+    el('div', { class: 'pop-head' }, el('strong', {}, c.title), el('span', { class: 'muted' }, info)),
+    el('div', { class: 'msep' }),
+    mitem(read ? 'rotate-ccw' : 'circle-check', read ? 'Als ungelesen markieren' : 'Als gelesen markieren', run(() => setReadUndoable(c, !read, read ? 'als ungelesen markiert' : 'als gelesen markiert'))),
+    c.lastRead && !read ? mitem('rotate-ccw', 'Wieder bei Seite 1 beginnen', run(() => setReadUndoable(c, false, 'beginnt wieder bei Seite 1'))) : null,
+    mitem('tag', 'Serie ändern', run(() => openSeriesSheet([c])), seriesName(c)),
+    el('div', { class: 'msep' }),
+    mitem('x', 'Aus Bibliothek entfernen', run(() => removeComics([c])), '', 'danger'),
+  ], c.title);
 }
 
 // ---------------------------------------------------------------- Banner, Auswahlmodus, Ansicht, Probleme
 function renderInfobar() {
   const bar = $('#infobar');
-  const rows = [];
-  if (updateAvailable) {
-    rows.push(el('div', { class: 'ib-row' }, icon('refresh-cw'), el('span', { class: 'txt' }, 'Neue Version verfügbar. Beim Aktualisieren startet die App neu, der Ordner muss danach einmal erneut gewählt werden.'),
-      el('button', { class: 'btn small primary', type: 'button', onclick: applyUpdate }, 'Aktualisieren')));
-  }
   const unlinked = comics.filter(c => !handles.has(c.key)).length;
-  if (comics.length && unlinked) {
+  let row = null;                                  // höchstens ein Hinweis
+  const due = backupDue();                          // baut die ganze Sicherung: nur einmal je Aufbau
+  if (updateAvailable) {
+    row = el('div', { class: 'ib-row' }, icon('refresh-cw'), el('span', { class: 'txt' }, 'Neue Version verfügbar. Beim Aktualisieren startet die App neu, der Ordner muss danach einmal erneut gewählt werden.'),
+      el('button', { class: 'btn small primary', type: 'button', onclick: applyUpdate }, 'Aktualisieren'));
+  } else if (comics.length && unlinked) {
     const total = comics.length, linked = total - unlinked;
     const folder = localStorage.getItem('cr.folder');
     const text = !FOLDER_PICK ? `${unlinked} Comics sind nicht verbunden.`
       : !linked ? `Ordner nicht verbunden${folder ? `: „${folder}“` : ''}.`
       : `Ordner nicht verbunden. ${linked} von ${total} Comics sind gerade lesbar.`;
-    rows.push(el('div', { class: 'ib-row' }, icon('folder-check'), el('span', { class: 'txt' }, text),
+    row = el('div', { class: 'ib-row' }, icon('folder-check'), el('span', { class: 'txt' }, text),
       el('button', { class: 'btn small', type: 'button', onclick: () => pick(FOLDER_PICK ? 'folder' : 'files', 'Infoleiste: verbinden') },   // synchron aus dem Tippen
-        FOLDER_PICK ? 'Ordner verbinden' : 'Dateien verbinden')));
-  }
-  // Die Sicherungs-Erinnerung steht unabhängig davon, ob gerade alles verbunden ist (sonst käme sie bei einzelnen fehlenden Dateien nie)
-  const due = backupDue();
-  if (due) {
-    rows.push(el('div', { class: 'ib-row' }, icon('download'), el('span', { class: 'txt' }, 'Sicherung nicht aktuell. Lesestand und Serien in Dateien sichern.'),
+        FOLDER_PICK ? 'Ordner verbinden' : 'Dateien verbinden'));
+  } else if (backupNotice(due)) {
+    row = el('div', { class: 'ib-row' }, icon('download'), el('span', { class: 'txt' }, 'Seit über zwei Wochen nicht gesichert. Lesestand und Serien in Dateien sichern.'),
       el('button', { class: 'btn small', type: 'button', onclick: exportBackup }, 'Sichern'),
-      el('button', { class: 'tool slim', type: 'button', 'aria-label': 'Erinnerung 3 Tage ausblenden', onclick: () => { localStorage.setItem('cr.backupSnooze', String(Date.now() + 3 * 864e5)); render(); } }, icon('x'))));
+      el('button', { class: 'tool slim', type: 'button', 'aria-label': 'Erinnerung 3 Tage ausblenden', onclick: () => { localStorage.setItem('cr.backupSnooze', String(Date.now() + 3 * 864e5)); render(); } }, icon('x')));
   }
-  $('#settingsBtn').classList.toggle('dot', updateAvailable || backupDue(true));      // Punkt am Zahnrad: Update bereit oder Sicherung nicht aktuell
-  bar.hidden = !rows.length;
-  bar.replaceChildren(...rows);
+  $('#settingsBtn').classList.toggle('dot', updateAvailable || due);      // Punkt an "Mehr": Update bereit oder Sicherung nicht aktuell
+  bar.hidden = !row;
+  bar.replaceChildren(...(row ? [row] : []));
 }
 
 // ---------------------------------------------------------------- Sicherung (Index, Lesefortschritt, Einstellungen)
@@ -518,14 +717,32 @@ function applyPrefs(p) {                                  // nur Lücken füllen
   }
   applyTheme();
 }
-function currentBackup() { return buildBackup(comics, gatherPrefs()); }
+function currentBackup() { return buildBackup(comics, gatherPrefs(), Date.now(), getRemoved()); }
 
-/** Fällig, wenn es Lesestand gibt, sich seit der letzten Sicherung etwas geändert hat und die letzte älter als 24 Stunden ist. */
-function backupDue(ignoreSnooze = false) {
+/** Es gibt Lesestand, der noch nicht gesichert ist. */
+function backupDue() {
   if (!comics.some(c => c.lastRead > 0)) return false;
-  if (!ignoreSnooze && Date.now() < Number(localStorage.getItem('cr.backupSnooze') || 0)) return false;
-  if (!ignoreSnooze && Date.now() - Number(localStorage.getItem('cr.lastExport') || 0) < 864e5) return false;
   return fingerprint(currentBackup()) !== localStorage.getItem('cr.backupHash');
+}
+
+/** Die Hinweiszeile kommt erst, wenn zwei Wochen lang nicht gesichert wurde; vorher reicht der Punkt an "Mehr". */
+function backupNotice(due) {
+  if (!due) return false;
+  let since = Number(localStorage.getItem('cr.lastExport') || localStorage.getItem('cr.backupSince') || 0);
+  if (!since) { since = Date.now(); localStorage.setItem('cr.backupSince', String(since)); }
+  return Date.now() - since >= 14 * 864e5 && Date.now() >= Number(localStorage.getItem('cr.backupSnooze') || 0);
+}
+
+/** "heute", "gestern", "vor 5 Tagen" */
+function ago(t) {
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 864e5);
+  return days <= 0 ? 'heute' : days === 1 ? 'gestern' : `vor ${days} Tagen`;
+}
+function backupAge() {
+  if (!comics.length) return '';
+  const last = Number(localStorage.getItem('cr.lastExport') || 0);
+  if (!backupDue()) return last ? 'aktuell' : '';
+  return last ? ago(last) : 'noch nie';
 }
 
 async function exportBackup() {                           // synchron aus einem Tippen starten (Teilen-Blatt braucht eine Geste)
@@ -560,8 +777,9 @@ async function importBackupFiles(files, { force = false } = {}) {
   }
   if (!best) { if (force && lastError) throw lastError; return null; }
   if (!force && best.exported <= Number(localStorage.getItem('cr.backupSeen') || 0)) { dlog('Sicherung im Ordner ist nicht neuer, übersprungen'); return null; }
-  const res = mergeBackup(comics, best);
+  const res = mergeBackup(comics, best, getRemoved());
   comics = res.comics;
+  setRemoved(res.removed);
   await Promise.all(res.changed.map(r => putComic(r).catch(dbFail)));
   applyPrefs(best.prefs);
   localStorage.setItem('cr.backupSeen', String(best.exported));
@@ -577,70 +795,62 @@ function pick(kind, why) {                                  // muss synchron aus
   (kind === 'folder' ? $('#folderPicker') : $('#picker')).click();
 }
 
-// ---------------------------------------------------------------- Kopfzeile, Regal "Weiterlesen"
-const setIcon = (sel, name) => $(sel).replaceChildren(icon(name));
-
+// ---------------------------------------------------------------- Kopfzeile, "Weiterlesen"
 function initHeader() {
-  // Kopfzeile bleibt oben stehen; Gruppenköpfe und Importbalken rasten direkt darunter ein
+  // Die Werkzeugzeile bleibt oben stehen; Importbalken und Gruppenköpfe der Liste rasten direkt darunter ein
   const top = $('#top'), lib = $('#library');
   const measure = () => lib.style.setProperty('--top-h', Math.round(top.getBoundingClientRect().height) + 'px');
   new ResizeObserver(measure).observe(top);
   measure();
-  setIcon('#searchBtn', 'search'); setIcon('#settingsBtn', 'settings');
-  $('#viewBtn').replaceChildren(icon('sliders-horizontal'), el('span', { class: 'lbl' }, 'Darstellung'));
-  $('#selectBtn').replaceChildren(icon('square-check-big'), el('span', { class: 'lbl' }, 'Auswählen'));
+  // Drehen oder Fensterbreite: Spaltenzahl des Regals neu bestimmen
+  new ResizeObserver(() => requestAnimationFrame(() => { if (!lib.hidden && comics.length && columns() !== lastCols) render(); })).observe($('#grid'));
+  $('#searchIcon').replaceChildren(icon('search'));
+  $('#settingsBtn').replaceChildren(icon('settings'), 'Mehr');
+  $('#viewBtn').replaceChildren(icon('sliders-horizontal'), 'Darstellung');
+  $('#selectBtn').replaceChildren(icon('square-check-big'), 'Auswählen');
   $('#viewBtn').addEventListener('click', e => (lpopAnchor === e.currentTarget ? closeLpop() : openViewPop(e.currentTarget)));
   $('#settingsBtn').addEventListener('click', e => (lpopAnchor === e.currentTarget ? closeLpop() : openGearPop(e.currentTarget)));
-  $('#selectBtn').addEventListener('click', () => { if (state.select) endSelect(); else startSelect(); });
+  $('#selectBtn').addEventListener('click', startSelect);
   $('#foldBtn').addEventListener('click', () => {
     const keys = groupKeys();
     if (keys.some(k => !collapsed.has(k))) for (const k of keys) collapsed.add(k); else collapsed.clear();
     saveCollapsed(); render();
   });
   $('#emptyPick').addEventListener('click', () => pick(FOLDER_PICK ? 'folder' : 'files', 'Leer: verbinden'));
-  // Schmal: die Suche ist ein Symbol, das sich zum Feld aufklappt
-  const box = $('#searchBox'), input = $('#search');
-  $('#searchBtn').addEventListener('click', () => { box.classList.add('open'); input.focus(); });
-  input.addEventListener('blur', () => { if (!input.value) box.classList.remove('open'); });
 }
 
 function renderHeader() {
-  $('#selectBtn').setAttribute('aria-pressed', String(state.select));
-  $('#selectBtn').querySelector('.lbl').textContent = state.select ? 'Fertig' : 'Auswählen';
-  // Alle Gruppen ein- oder ausklappen: eigenes Symbol in der Kopfzeile, nur bei Gruppierung
+  $('#libActions').hidden = state.select;                 // im Auswahlmodus stehen an dieser Stelle die Aktionen
+  $('#top').hidden = !comics.length;                       // leere Bibliothek: nichts zu filtern, ordnen oder suchen
+  $('.lib-search').hidden = !comics.length;
+  // Alle Gruppen ein- oder ausklappen, nur bei Gruppierung
   const fold = $('#foldBtn'), keys = groupKeys();
   fold.hidden = !keys.length;
   if (keys.length) {
-    const anyOpen = keys.some(k => !collapsed.has(k)), label = anyOpen ? 'Alle Gruppen einklappen' : 'Alle Gruppen ausklappen';
-    fold.replaceChildren(icon(anyOpen ? 'chevrons-down-up' : 'chevrons-up-down'));
-    fold.title = label; fold.setAttribute('aria-label', label);
+    const anyOpen = keys.some(k => !collapsed.has(k)), word = anyOpen ? 'Zuklappen' : 'Aufklappen';
+    fold.replaceChildren(icon(anyOpen ? 'chevrons-down-up' : 'chevrons-up-down'), word);
+    fold.title = anyOpen ? 'Alle zuklappen' : 'Alle aufklappen';
+    fold.setAttribute('aria-label', fold.title);
   }
 }
 
 function renderShelf() {
   const shelf = $('#shelf');
-  const list = state.select || state.query.trim() || state.filter !== 'all' ? [] : readingList().slice(0, 9);
+  const list = state.query.trim() || state.filter !== 'all' ? [] : readingList().slice(0, 3);
   shelf.hidden = !list.length;
-  if (!list.length) return;
+  shelf.classList.toggle('dim', state.select);            // bleibt stehen, damit beim Auswählen nichts springt
+  shelf.inert = state.select;
   const frac = c => Math.max(0, Math.min(1, (c.page + 1) / Math.max(1, c.pages)));
-  const bar = (c, cls = '') => el('span', { class: 'sh-bar ' + cls, 'aria-hidden': 'true' }, el('i', { style: `width:${Math.round(frac(c) * 100)}%` }));
-  const cover = (c, cls) => c.coverData ? el('img', { class: cls, src: c.coverData, alt: '' }) : el('span', { class: cls + ' ph' });
-  const [main, ...rest] = list;
-  const total = inProgress().length;
-  shelf.replaceChildren(
-    el('div', { class: 'shelf-head' }, el('h2', { class: 'shelf-title' }, 'Weiterlesen'),
-      total > list.length || total > 3 ? el('button', {
-        class: 'shelf-all', type: 'button', onclick: () => { state.filter = 'progress'; localStorage.setItem('cr.filter', 'progress'); render(); window.scrollTo(0, 0); },
-      }, `Alle ${total} ›`) : null),
-    el('div', { class: 'shelf-row' },
-      el('button', {
-        class: 'shelf-main', type: 'button', 'aria-label': `Weiterlesen: ${main.title}, Seite ${main.page + 1} von ${main.pages}`, onclick: () => openFromLibrary(main.key),
-      }, cover(main, 'sh-cover'),
-      el('span', { class: 'sh-text' }, el('strong', {}, shortTitle(main.title)), el('span', { class: 'muted' }, `Seite ${main.page + 1} von ${main.pages}`), bar(main, 'big')),
-      el('span', { class: 'si-play', 'aria-hidden': 'true' }, icon('play'))),
-      ...rest.map(c => el('button', {
-        class: 'shelf-mini', type: 'button', 'aria-label': `Weiterlesen: ${c.title}, Seite ${c.page + 1} von ${c.pages}`, title: shortTitle(c.title), onclick: () => openFromLibrary(c.key),
-      }, cover(c, 'sh-cover'), bar(c)))));
+  shelf.replaceChildren(el('div', { class: 'shelf-row' }, ...list.map(c => {
+    const n = volOf(c);
+    return el('button', {
+      class: 'shelf-card', type: 'button', 'aria-label': `Weiterlesen: ${c.title}, Seite ${c.page + 1} von ${c.pages}`, onclick: () => openFromLibrary(c.key),
+    }, c.coverData ? el('img', { class: 'sh-cover', src: c.coverData, alt: '' }) : el('span', { class: 'sh-cover' }),
+    el('span', { class: 'sh-text' },
+      el('strong', {}, n != null ? seriesName(c) : shortTitle(c.title)),
+      el('span', { class: 'muted' }, n != null ? `Weiterlesen: Band ${n}, S. ${c.page + 1}` : `Weiterlesen: S. ${c.page + 1} von ${c.pages}`),
+      el('span', { class: 'sh-bar', 'aria-hidden': 'true' }, el('i', { style: `width:${Math.round(frac(c) * 100)}%` }))));
+  })));
 }
 
 // ---------------------------------------------------------------- Popover (Darstellung, Mehr)
@@ -651,20 +861,23 @@ function closeLpop() {
   lpopAnchor = null;
   if (back) { back.remove(); setModal(null); }
 }
-function openLpop(anchor, cls, nodes) {
+function openLpop(anchor, cls, nodes, label) {
   const old = $('.lpop');
   if (old && lpopAnchor === anchor) { old.replaceChildren(...nodes.filter(Boolean)); return; }   // Inhalt tauschen, Position bleibt
   closeLpop();
-  const pop = el('div', { class: 'lpop ' + cls, role: 'dialog', 'aria-modal': 'true', 'aria-label': anchor.getAttribute('aria-label') || anchor.title }, ...nodes.filter(Boolean));
+  const pop = el('div', { class: 'lpop ' + cls, role: 'dialog', 'aria-modal': 'true', 'aria-label': label || anchor.getAttribute('aria-label') || anchor.title }, ...nodes.filter(Boolean));
   const back = el('div', { class: 'lpop-back', onclick: e => { if (e.target === back) closeLpop(); } }, pop);
   document.body.append(back);
   anchor.setAttribute('aria-expanded', 'true');
   lpopAnchor = anchor;
-  const r = anchor.getBoundingClientRect(), w = Math.min(cls === 'menu' ? 330 : 400, innerWidth - 24);
+  const r = anchor.getBoundingClientRect(), w = Math.min({ menu: 330, cardmenu: 300 }[cls] || 400, innerWidth - 24);
   pop.style.width = w + 'px';
-  pop.style.top = (r.bottom + 8) + 'px';
   pop.style.left = Math.max(12, Math.min(r.right - w, innerWidth - w - 12)) + 'px';
-  pop.style.maxHeight = Math.max(200, innerHeight - r.bottom - 24) + 'px';
+  pop.style.maxHeight = (innerHeight - 16) + 'px';
+  const h = pop.offsetHeight;
+  let top = r.bottom + 8;
+  if (top + h > innerHeight - 8) top = r.top - 8 - h >= 8 ? r.top - 8 - h : Math.max(8, innerHeight - h - 8);   // unten kein Platz: darüber
+  pop.style.top = top + 'px';
   setModal(pop);
 }
 addEventListener('keydown', e => { if (e.key === 'Escape' && lpopAnchor) closeLpop(); });
@@ -691,7 +904,7 @@ function viewGroups() {
   const pick = (key, store) => v => { state[key] = v; localStorage.setItem(store, v); render(); };
   const sq = (v, name, px) => [v, name, 'rectangle-vertical', px];
   return [
-    { id: 'view', name: 'Ansicht', short: 'Ansicht', value: state.view, set: pick('view', 'cr.view'),
+    { id: 'view', name: 'Anordnung', short: 'Anordnung', value: state.view, set: pick('view', 'cr.view'),
       opts: [['grid', 'Raster', 'layout-grid'], ['list', 'Liste', 'list']] },
     { id: 'size', name: 'Größe', short: 'Größe', value: state.size, set: pick('size', 'cr.size'),
       opts: [sq('xs', 'Winzig', 11), sq('s', 'Klein', 14), sq('m', 'Mittel', 17), sq('l', 'Groß', 21)] },
@@ -701,13 +914,17 @@ function viewGroups() {
       opts: [['none', 'Keine Gruppen', 'ban'], ['folder', 'Nach Ordner', 'folder'], ['series', 'Nach Serie', 'library'], ['status', 'Nach Status', 'circle-check'], ['format', 'Nach Format', 'file-text'], ['letter', 'Nach A–Z', 'a-large-small']] },
     { id: 'read', name: 'Gelesene Comics', short: 'Gelesene', value: state.readMode, set: v => setReadMode(v),
       opts: [['show', 'Zeigen', 'eye'], ['dim', 'Abdunkeln', 'contrast'], ['hide', 'Ausblenden', 'eye-off']] },
-    { id: 'theme', name: 'Erscheinungsbild', short: 'Aussehen', value: themeMode(), set: v => { localStorage.setItem('cr.theme', v); applyTheme(); },
+    { id: 'theme', name: 'Hell/Dunkel', short: 'Hell/Dunkel', value: themeMode(), set: v => { localStorage.setItem('cr.theme', v); applyTheme(); },
       opts: [['system', 'System', 'monitor-smartphone'], ['light', 'Hell', 'sun'], ['dark', 'Dunkel', 'moon']] },
   ];
 }
 
-function vbtn(ic, label, px, onclick, cls = '', text = '') {
-  const b = el('button', { class: 'vb ' + cls, type: 'button', title: label, 'aria-label': label, onclick }, icon(ic), text ? el('span', {}, text) : null);
+// Kurzform der gewählten Einstellung, steht unter dem Namen in der schmalen Leiste
+const VALUE_SHORT = { recent: 'Zuletzt', none: 'Keine', folder: 'Ordner', series: 'Serie', status: 'Status', format: 'Format', letter: 'A–Z' };
+
+function vbtn(ic, label, px, onclick, cls = '', text = '', value = '') {
+  const b = el('button', { class: 'vb ' + cls, type: 'button', title: label, 'aria-label': label, onclick }, icon(ic), text ? el('span', {}, text) : null,
+    value ? el('span', { class: 'vval' }, value) : null);
   if (px) { const svg = b.firstChild; svg.style.width = svg.style.height = px + 'px'; svg.style.margin = `0 ${(22 - px) / 2}px`; }   // gleiche Breite, damit der Text bündig steht
   return b;
 }
@@ -720,7 +937,7 @@ function fillStrip() {
   for (const g of viewGroups()) {
     const cur = g.opts.find(o => o[0] === g.value) || g.opts[0];
     const open = viewSub === g.id;
-    const main = vbtn(cur[2], `${g.name}: ${cur[1]}`, cur[3], () => { viewSub = open ? null : g.id; fillStrip(); }, open ? 'act' : '', g.short);
+    const main = vbtn(cur[2], `${g.name}: ${cur[1]}`, cur[3], () => { viewSub = open ? null : g.id; fillStrip(); }, open ? 'act' : '', g.short, VALUE_SHORT[cur[0]] || cur[1]);
     main.setAttribute('aria-expanded', String(open));
     const wrap = el('div', { class: 'vwrap' }, main);
     if (open) {
@@ -763,6 +980,7 @@ function openViewPop(anchor = $('#viewBtn')) {
   // Schmaler Bildschirm: am rechten Rand ausrichten, damit das Untermenü (bis 300 px) links noch Platz hat
   strip.style.right = (innerWidth < 600 ? 10 : Math.max(12, innerWidth - r.right)) + 'px';
   fillStrip();
+  strip.style.top = Math.max(8, Math.min(r.bottom + 8, innerHeight - strip.offsetHeight - 8)) + 'px';
   setModal(strip);
 }
 
@@ -772,12 +990,13 @@ function openGearPop(anchor = $('#settingsBtn')) {
   openLpop(anchor, 'menu', [
     updateAvailable ? mitem('refresh-cw', 'Neue Version installieren', () => { closeLpop(); applyUpdate(); }, 'verfügbar') : null,
     mitem('folder-check', FOLDER_PICK ? 'Ordner wählen' : 'Dateien wählen', () => { closeLpop(); pick(FOLDER_PICK ? 'folder' : 'files', 'Mehr: verbinden'); },
-      comics.length ? `${linked} von ${comics.length}` : ''),
+      comics.length ? `${linked} von ${comics.length} verbunden` : ''),
     FOLDER_PICK ? mitem('files', 'Einzelne Dateien wählen', () => { closeLpop(); pick('files', 'Mehr: Dateien'); }) : null,
     problems.length ? mitem('triangle-alert', 'Nicht lesbare Dateien', () => { closeLpop(); openProblems(); }, String(problems.length)) : null,
     el('div', { class: 'msep' }),
-    mitem('download', 'Sicherung speichern', () => { closeLpop(); exportBackup(); }, comics.length ? (backupDue(true) ? 'nicht aktuell' : 'aktuell') : ''),
+    mitem('download', 'Sicherung speichern', () => { closeLpop(); exportBackup(); }, backupAge()),
     mitem('upload', 'Sicherung einspielen', () => { closeLpop(); $('#backupPicker').click(); }),
+    getRemoved().length ? mitem('eye-off', 'Entfernte Comics', () => { closeLpop(); openRemoved(); }, String(getRemoved().length)) : null,
     el('div', { class: 'msep' }),
     mitem('circle-question-mark', 'Hilfe', () => { closeLpop(); openHelp(); }),
     comics.some(c => c.isNew) ? mitem('check-check', 'Neu-Markierungen entfernen', async () => {
@@ -788,7 +1007,6 @@ function openGearPop(anchor = $('#settingsBtn')) {
       render();
     }, String(comics.filter(c => c.isNew).length)) : null,
     mitem('sparkles', 'Gruppen aufräumen', () => { closeLpop(); openMergeSheet(); }, seriesInfo.suggestions.length ? `${seriesInfo.suggestions.length} Vorschläge` : ''),
-    mitem('file-text', 'Protokoll', () => { closeLpop(); openLog(); }, (n => n ? `${n} Fehler` : '')(logStats().error)),
     el('p', { class: 'muted small ver' }, 'Version ' + BUILD + (debugOn ? ' · Debug' : '')),
   ]);
 }
@@ -798,16 +1016,17 @@ function renderSelbar() {
   bar.hidden = !state.select;
   if (!state.select) return;
   const n = selected.size;
+  const act = (name, label, fn, cls = '') => el('button', { class: 'tool-text ' + cls, type: 'button', disabled: n ? null : '', onclick: fn }, icon(name), label);
   bar.replaceChildren(
-    el('span', { class: 'sel-count' }, n ? comicsN(n) + ' gewählt' : 'Comics antippen'),
-    el('button', { class: 'btn', type: 'button', disabled: n ? null : '', onclick: () => bulkRead(true) }, 'Gelesen'),
-    el('button', { class: 'btn', type: 'button', disabled: n ? null : '', onclick: () => bulkRead(false) }, 'Ungelesen'),
-    el('button', { class: 'btn', type: 'button', disabled: n ? null : '', onclick: () => openSeriesSheet(comics.filter(c => selected.has(c.key)), endSelect) }, icon('tag'), 'Serie'),
-    el('button', { class: 'btn danger', type: 'button', disabled: n ? null : '', onclick: bulkRemove }, 'Entfernen'),
-    el('button', { class: 'btn primary', type: 'button', onclick: endSelect }, 'Fertig'));
+    el('span', { class: 'sel-count', role: 'status' }, n ? `${n} gewählt` : 'Comics antippen'),
+    act('check-check', 'Als gelesen', () => bulkRead(true)),
+    act('rotate-ccw', 'Als ungelesen', () => bulkRead(false)),
+    act('tag', 'Serie', () => openSeriesSheet(comics.filter(c => selected.has(c.key)), endSelect)),
+    act('x', 'Entfernen', bulkRemove, 'danger'),
+    el('button', { class: 'tool-text primary', type: 'button', onclick: endSelect }, icon('circle-check'), 'Fertig'));
 }
-function startSelect() { state.select = true; selected.clear(); closeSheet(); closeLpop(); render(); }
-function endSelect() { state.select = false; selected.clear(); render(); }
+function startSelect() { state.select = true; selected.clear(); closeSheet(); closeLpop(); selectModeChanged(); }
+function endSelect() { state.select = false; selected.clear(); selectModeChanged(); }
 async function bulkRead(read) {
   const list = comics.filter(c => selected.has(c.key));
   if (!list.length) return;
@@ -817,14 +1036,61 @@ async function bulkRead(read) {
 }
 async function bulkRemove() {
   const list = comics.filter(c => selected.has(c.key));
-  if (!list.length || !confirm(`${comicsN(list.length)} aus der Bibliothek entfernen?\nDie Dateien selbst bleiben unverändert.`)) return;
-  const gone = new Set();
+  if (!list.length) return;
+  state.select = false;
+  selected.clear();
+  await removeComics(list);
+}
+
+// ---------------------------------------------------------------- Entfernte Comics
+// Entfernte bleiben auch beim nächsten Verbinden draußen und lassen sich zurückholen (ohne Cover und RAR-Index gespeichert).
+const REMOVED_KEY = 'cr.removed';
+function getRemoved() { try { const list = JSON.parse(localStorage.getItem(REMOVED_KEY) || '[]'); return Array.isArray(list) ? list : []; } catch { return []; } }
+function setRemoved(list) { try { localStorage.setItem(REMOVED_KEY, JSON.stringify(list)); } catch (e) { dbFail(e); } }
+
+async function removeComics(list) {
+  const gone = [];
   for (const c of list) {
-    try { await deleteComic(c.key); gone.add(c.key); handles.delete(c.key); }
-    catch (e) { dbFail(e); break; }
+    try { await deleteComic(c.key); gone.push(c); } catch (e) { dbFail(e); break; }
   }
-  comics = comics.filter(c => !gone.has(c.key));
-  endSelect();
+  const keys = new Set(gone.map(c => c.key)), t = Date.now();
+  comics = comics.filter(c => !keys.has(c.key));          // die Datei bleibt verbunden: "Rückgängig" ist sofort lesbar
+  setRemoved([...getRemoved().filter(r => !keys.has(r.key)), ...gone.map(({ coverData, index, cover, isNew, ...rest }) => ({ ...rest, removed: t }))]);
+  dlog(`Entfernt: ${gone.length} Comics`);
+  render();
+  if (gone.length) toast(gone.length === 1 ? `„${shortTitle(gone[0].title)}“ entfernt` : `${comicsN(gone.length)} entfernt`,
+    { action: { icon: 'undo-2', label: 'Rückgängig', run: () => restoreComics(gone).then(fillRestored) } });
+}
+
+async function restoreComics(records) {
+  const keys = new Set(records.map(r => r.key));
+  for (const { removed, ...rec } of records) {
+    if (comics.some(c => c.key === rec.key)) continue;
+    rec.coverData = rec.coverData || null;
+    comics.push(rec);                                     // vor dem Speichern: ein zweiter Tipp sieht es schon
+    await putComic(rec).catch(dbFail);
+  }
+  setRemoved(getRemoved().filter(r => !keys.has(r.key)));
+  render();
+}
+
+/** Cover für Zurückgeholte im Hintergrund nachholen, falls die Dateien verbunden sind; währenddessen gilt die Sperre eines Imports. */
+async function fillRestored() {
+  if (importing) return;
+  importing = true;
+  try { await backfillMeta(); } finally { importing = false; }
+  render();
+}
+
+function openRemoved() {
+  const list = getRemoved().sort((a, b) => b.removed - a.removed);
+  const back = async items => { await restoreComics(items); openRemoved(); fillRestored(); };
+  openSheet('Entfernte Comics',
+    el('p', { class: 'muted small' }, list.length ? 'Sie bleiben auch beim nächsten Verbinden draußen. Die Dateien selbst sind unverändert.' : 'Nichts entfernt.'),
+    list.length ? el('div', { class: 'chapters' }, ...list.map(r => el('div', { class: 'removed-row' },
+      el('span', { class: 'removed-text' }, el('strong', {}, r.title || r.name), el('span', { class: 'muted small' }, `${ago(r.removed || Date.now())} entfernt`)),
+      el('button', { class: 'btn', type: 'button', onclick: () => back([r]) }, icon('undo-2'), 'Zurückholen')))) : null,
+    list.length > 1 ? el('button', { class: 'btn', type: 'button', onclick: () => back(list) }, 'Alle zurückholen') : null);
 }
 
 function setReadMode(mode) {
@@ -834,26 +1100,37 @@ function setReadMode(mode) {
 }
 
 function openHelp() {
-  const part = (title, ...items) => el('section', { class: 'help-part' }, el('h3', {}, title),
-    el('ul', {}, ...items.map(([lead, text]) => el('li', {}, lead ? el('strong', {}, lead + ' ') : null, text))));
+  let parts = 0;                                             // nur das erste Thema ist offen
+  const part = (title, ...items) => {
+    const list = el('ul', { hidden: parts ? '' : null }, ...items.map(([lead, text]) => el('li', {}, lead ? el('strong', {}, lead + ' ') : null, text)));
+    const head = el('button', { type: 'button', 'aria-expanded': String(!parts), onclick: () => {
+      list.hidden = !list.hidden;
+      head.setAttribute('aria-expanded', String(!list.hidden));
+      head.lastChild.replaceWith(icon(list.hidden ? 'chevron-right' : 'chevron-down'));
+    } }, el('span', {}, title), icon(parts ? 'chevron-right' : 'chevron-down'));
+    parts++;
+    return el('section', { class: 'help-part' }, el('h3', {}, head), list);
+  };
+  const errors = logStats().error;
   openSheet('Hilfe',
     el('div', { class: 'help-grid' },
       part('Comics verbinden',
-        ['Ordner wählen:', 'Mehr (Zahnrad) → „Ordner wählen“ oder in der Infoleiste „Ordner verbinden“. Den Comic-Ordner in Dateien/iCloud auswählen. Es wird nichts kopiert, die App liest die Dateien nur beim Lesen.'],
+        ['Ordner wählen:', 'Mehr → „Ordner wählen“ oder in der Hinweiszeile „Ordner verbinden“. Den Comic-Ordner in Dateien/iCloud auswählen. Es wird nichts kopiert, die App liest die Dateien nur beim Lesen.'],
         ['Nach jedem Neustart:', 'den Ordner einmal erneut wählen. Safari erlaubt keinen dauerhaften Zugriff. Fortschritt, Cover und Einstellungen bleiben erhalten.'],
         ['Neue und umbenannte Comics:', 'Ordner erneut wählen. Neue werden eingelesen, bekannte nur wieder verbunden. Umbenannte Dateien erkennt die App an der Dateigröße, der Lesestand bleibt.'],
         ['Formate:', 'CBZ, ZIP, CBR (RAR4 und RAR5) und PDF. Solide oder verschlüsselte RAR-Archive gehen nicht, sie stehen dann unter Mehr → „Nicht lesbare Dateien“.'],
         ['iCloud:', 'Liegt eine Datei nur in der Cloud, lädt iOS sie erst beim Lesen, das dauert bei 1–2 GB eine Weile. Die App zeigt dann „wird aus iCloud geladen“ mit einer Zeit und den Knopf „Überspringen“. Am sichersten: in der Dateien-App den Ordner lange drücken → „Jetzt laden“ und warten, dann erst verbinden. Während des Einlesens bleibt der Bildschirm an.']),
       part('Bibliothek',
-        ['Weiterlesen:', 'oben das zuletzt gelesene Comic groß, daneben weitere angefangene (eines pro Serie). „Alle ›“ zeigt alle angefangenen.'],
-        ['Filter und Suche:', 'Alle, Ungelesen, Angefangen, Gelesen. „Neu“ erscheint, wenn beim Ordner-Verbinden neue Comics dazugekommen sind (bis du sie öffnest oder unter Mehr die Markierung entfernst). Die Lupe sucht in Titel, Dateiname, Serie und Ordner.'],
-        ['Darstellung (Regler-Symbol):', 'Schmale Leiste: das Symbol zeigt die aktuelle Wahl, Antippen klappt links eine Liste mit den Möglichkeiten auf. Raster oder Liste, Größe von Winzig bis Groß (auch in der Liste), Sortierung, Gruppieren nach Ordner, Serie, Status, Format oder A–Z, gelesene Comics zeigen, abdunkeln oder ausblenden, Erscheinungsbild (System, Hell oder Dunkel; der Reader bleibt immer dunkel). Das Doppelpfeil-Symbol daneben klappt alle Gruppen ein oder aus.'],
-        ['Gruppen:', 'Kopfzeile antippen klappt sie auf oder zu. Der Doppelhaken markiert die ganze Gruppe als gelesen oder ungelesen.'],
-        ['Auswählen (Häkchen-Symbol):', 'mehrere Comics antippen, dann Gelesen, Ungelesen, Serie oder Entfernen.'],
-        ['Einzelnes Comic:', '„⋯“ auf der Karte oder lang drücken: gelesen/ungelesen, Lesefortschritt zurücksetzen, Serie ändern, aus der Bibliothek entfernen (die Datei bleibt unverändert).']),
+        ['Weiterlesen:', 'oben bis zu drei angefangene Comics, eines pro Serie. Alle angefangenen zeigt der Filter „Angefangen“.'],
+        ['Filter und Suche:', 'Alle, Neu, Ungelesen, Angefangen, Gelesen. „Neu“ erscheint, wenn beim Ordner-Verbinden neue Comics dazugekommen sind (bis du sie öffnest oder unter Mehr die Markierung entfernst). Die Suche findet Titel, Dateiname, Serie und Ordner.'],
+        ['Serien:', 'stehen nebeneinander. Passt eine nicht mehr in die Reihe, läuft sie in der nächsten mit „Forts.“ weiter. Den Namen antippen klappt sie zu, „Zuklappen“ oben klappt alle zu.'],
+        ['Darstellung:', 'Raster oder Liste, Größe von Winzig bis Groß, Sortierung, Gruppieren nach Ordner, Serie, Status, Format oder A–Z, gelesene Comics zeigen, abdunkeln oder ausblenden, Hell/Dunkel (System, Hell oder Dunkel; der Reader bleibt immer dunkel).'],
+        ['Auswählen:', 'Comics antippen oder bei einer Serie „Alle wählen“, dann oben Als gelesen, Als ungelesen, Serie oder Entfernen.'],
+        ['Einzelnes Comic:', '„⋯“ unter dem Cover oder lang drücken: gelesen/ungelesen, wieder bei Seite 1, Serie ändern, entfernen.'],
+        ['Entfernen:', 'die Datei bleibt unverändert. Direkt danach „Rückgängig“, später Mehr → „Entfernte Comics“. Entfernte bleiben auch beim nächsten Verbinden draußen.']),
       part('Serien und Gruppen',
         ['Automatisch:', 'Bei „Gruppieren nach Serie“ fasst die App Schreibvarianten („Event Horizon - Inferno“ und „Event Horizon: Inferno“), Zusätze wie „Part Two“ und einzelne Tippfehler selbst zusammen.'],
-        ['Von Hand:', 'Stift in der Gruppenkopfzeile, „Serie“ in der Auswahl oder „Serie ändern“ im Kartenmenü. Einen vorhandenen Namen wählen führt Serien zusammen, „Automatisch“ hebt die Zuweisung auf.'],
+        ['Von Hand:', '„Serie“ in der Auswahl (eine ganze Serie zuerst mit „Alle wählen“) oder „Serie ändern“ im Menü eines Comics. Einen vorhandenen Namen wählen führt Serien zusammen, „Automatisch“ hebt die Zuweisung auf.'],
         ['Gruppen aufräumen:', 'Unter Mehr. Zeigt Vorschläge, die du zusammenführen oder getrennt lassen kannst.'],
         ['Reihenfolge:', 'Innerhalb einer Serie nach Bandnummer, sonst nach Name.']),
       part('Lesen',
@@ -862,27 +1139,30 @@ function openHelp() {
         ['Schließen:', 'langes Wischen nach unten oder „Bibliothek“ oben links.'],
         ['Untere Leiste:', 'Übersicht (Vorschaubilder, nicht bei CBR), Kapitel, Anpassen, Doppelseite, Richtung, Ränder.'],
         ['Anpassen:', 'Füllen (Standard, Seite wird bis 15 % gestreckt, bleibt ganz sichtbar), Ganze Seite oder Breite. Gilt je Serie.'],
-        ['Doppelseite:', 'Auto zeigt zwei Seiten nur im Querformat. Richtung „R → L“ ist für Manga (je Serie). Ränder schneidet weiße oder schwarze Ränder ab.'],
+        ['Doppelseite:', 'Auto zeigt zwei Seiten nur im Querformat. Richtung „nach links“ ist für Manga (je Serie). Ränder schneidet weiße oder schwarze Ränder ab.'],
         ['Springen:', 'auf „12 / 48“ tippen und die Seitenzahl eintippen, oder den Schieber ziehen (hältst du an, siehst du die Seite). Nach einem Sprung erscheint oben links kurz „Seite N“, damit kommst du zurück.'],
         ['Bildschirm:', 'Beim Lesen bleibt der Bildschirm an. Nach 20 Minuten ohne Eingabe darf er wieder ausgehen.'],
-        ['Letzte Seite:', 'Am rechten Rand erscheint der nächste Band, antippen öffnet ihn. „Bibliothek“ führt zurück. Das „?“ oben im Reader erklärt alle Symbole.']),
+        ['Letzte Seite:', 'Noch einmal tippen oder weiterblättern: am Rand erscheint der nächste Band, antippen öffnet ihn. „Bibliothek“ führt zurück. Das „?“ oben im Reader erklärt alle Symbole.']),
       part('Sicherung und Daten',
         ['Wo liegt was:', 'Fortschritt, Cover und Einstellungen liegen nur im Speicher von Safari auf diesem Gerät. Die Comics bleiben in iCloud. Ein anderes Gerät hat eine eigene, leere Bibliothek.'],
         ['Risiko:', 'Bei knappem Speicher kann iOS Websitedaten löschen. Dann sind Lesestand und Serien weg, die Comics nicht.'],
-        ['Sicherung speichern:', 'Mehr → „Sicherung speichern“ legt Lesestand, Serien und Einstellungen als kleine Datei ab (ohne Cover und Comics) (ein Tippen, in iCloud sichern). Die App erinnert daran, wenn sie nicht aktuell ist.'],
+        ['Sicherung speichern:', 'Mehr → „Sicherung speichern“ legt Lesestand, Serien und Einstellungen als kleine Datei ab (ohne Cover und Comics), die du in iCloud sichern kannst. Ein Punkt an „Mehr“ zeigt, dass Neues ungesichert ist; nach zwei Wochen kommt eine Hinweiszeile.'],
         ['Einspielen:', 'Mehr → „Sicherung einspielen“. Liegt die Datei „comicreader-backup.json“ im Comic-Ordner, wird sie beim Ordner wählen automatisch eingespielt.'],
         ['Vollbild:', 'In Safari Teilen → „Zum Home-Bildschirm“, dann startet die App ohne Safari-Leisten.']),
       part('Updates und Probleme',
-        ['Update:', 'Die App prüft bei jedem Öffnen. Ist noch nichts verbunden, lädt sie die neue Version selbst. Sind Comics verbunden, erscheint ein gelber Punkt am Zahnrad und eine Zeile mit „Aktualisieren“. Danach startet die App neu, du wählst den Ordner einmal erneut und das zuletzt geöffnete Comic geht auf derselben Seite weiter. Die Version steht unten in der Bibliothek und unter Mehr.'],
+        ['Update:', 'Die App prüft bei jedem Öffnen. Ist noch nichts verbunden, lädt sie die neue Version selbst. Sind Comics verbunden, erscheint ein gelber Punkt an „Mehr“ und eine Zeile mit „Aktualisieren“. Danach startet die App neu, du wählst den Ordner einmal erneut und das zuletzt geöffnete Comic geht auf derselben Seite weiter. Die Version steht unten in der Bibliothek und unter Mehr.'],
         ['Comic öffnet nicht:', 'Der Ordner ist nicht verbunden. Ordner erneut wählen.'],
-        ['Fehlersuche:', 'Mehr → „Protokoll“ zeigt, was die App getan hat. „Kopieren“ oder „Teilen“ schickt es weiter.'],
-        ['Kein Zugriff auf Dateien:', 'Dateien-App prüfen, ob der Ordner vollständig aus iCloud geladen ist.'])));
+        ['Fehlersuche:', '„Protokoll öffnen“ unten in dieser Hilfe zeigt, was die App getan hat. „Kopieren“ oder „Teilen“ schickt es weiter.'],
+        ['Kein Zugriff auf Dateien:', 'Dateien-App prüfen, ob der Ordner vollständig aus iCloud geladen ist.'])),
+    el('button', { class: 'btn help-log', type: 'button', onclick: () => openLog() }, icon('file-text'), errors ? `Protokoll öffnen (${errors} Fehler)` : 'Protokoll öffnen'));
 }
 const saveCollapsed = () => localStorage.setItem('cr.collapsed', JSON.stringify([...collapsed]));
 function groupKeys() {
   if (!isGrouped()) return [];
   const hide = hidingRead();                             // komplett ausgeblendete Gruppen stehen nicht in der Liste
-  return groupComics(visibleComics(), state.group).filter(([, items]) => !hide || items.some(c => !isRead(c))).map(([n]) => state.group + ':' + n);
+  return groupComics(visibleComics(), state.group)
+    .filter(([, items]) => (!hide || items.some(c => !isRead(c))) && !isSingle(items))     // Einzelbände haben nichts zum Zuklappen
+    .map(([n]) => state.group + ':' + n);
 }
 
 // ---------------------------------------------------------------- Serie zuweisen, Gruppen aufräumen
@@ -917,7 +1197,7 @@ function openSeriesSheet(list, onDone) {
   input.addEventListener('keydown', e => { if (e.key === 'Enter' && input.value.trim()) apply(input.value); });
   refresh();
   const manual = list.some(c => c.seriesManual);
-  openSheet('Serie zuweisen',
+  openSheet('Serie ändern',
     el('p', { class: 'muted small' }, `${comicsN(list.length)}${list.length === 1 ? `: ${list[0].title}` : ''}. Tippe einen Namen oder wähle eine vorhandene Serie, um zusammenzuführen.`),
     el('label', { class: 'fieldlabel' }, 'Name der Serie', input),
     sugg,
@@ -954,6 +1234,7 @@ function openMergeSheet() {
       ? 'Diese Serien könnten zusammengehören. Eindeutige Fälle (Schreibvarianten, „Part One“, Tippfehler) legt die App schon von selbst zusammen.'
       : 'Keine Vorschläge. Eindeutige Fälle (Schreibvarianten, „Part One“, Tippfehler) legt die App von selbst zusammen. Einzelne Comics kannst du über ihr Menü oder die Auswahl einer Serie zuweisen.'),
     ...blocks);
+  if (!list.length) $('#libSheet').classList.remove('tall');          // ohne Vorschläge kein fast leeres Riesenfenster
 }
 
 // ---------------------------------------------------------------- Protokoll anzeigen, kopieren, teilen
@@ -1001,7 +1282,7 @@ function openProblems() {
   openSheet('Nicht lesbare Dateien',
     el('p', { class: 'muted small' }, 'Diese Dateien konnten nicht gelesen werden oder wurden übersprungen. Liegt eine Datei nur in iCloud: in der Dateien-App den Ordner lange drücken → „Jetzt laden“, dann den Ordner erneut verbinden. Solide oder verschlüsselte RAR-Archive lassen sich mit dem PC-Skript tools/cbr2cbz.mjs verlustfrei in CBZ umpacken.'),
     el('div', { class: 'chapters' }, ...list.map(p => el('div', { class: 'problem' },
-      el('strong', {}, p.name), el('span', { class: 'muted small' }, `${(p.size / 1048576).toFixed(0)} MB · ${p.reason}`)))),
+      el('strong', {}, p.name), el('span', { class: 'muted small' }, `${sizeText(p.size)} · ${p.reason}`)))),
     el('button', { class: 'btn', type: 'button', onclick: () => { setProblems([]); closeSheet(); } }, 'Liste leeren'));
 }
 
@@ -1164,6 +1445,10 @@ async function handleFiles(files) {
     return;
   }
   requestPersistence();
+  // Wer genau eine entfernte Datei wählt, will sie zurück
+  const back = list.length === 1 && !list[0].webkitRelativePath ? getRemoved().filter(r => r.key === fileKey(list[0])) : [];
+  if (back.length) await restoreComics(back);
+  const out = new Set(getRemoved().map(r => r.key));
   const root = ((list.find(f => f.webkitRelativePath) || {}).webkitRelativePath || '').split('/')[0];
   if (root) localStorage.setItem('cr.folder', root);
   const folders = folderNames(list);
@@ -1175,13 +1460,16 @@ async function handleFiles(files) {
     const key = fileKey(file);
     const dup = handles.get(key) === file || (fresh.some(f => fileKey(f) === key));
     handles.set(key, file);                            // Verbinden kostet nichts: nur merken, nicht lesen
+    if (out.has(key)) continue;                        // entfernt: nicht wieder einlesen
     const rec = comics.find(c => c.key === key);
     if (!rec) { if (!dup) fresh.push(file); continue; }
     const folder = folders.get(file);
     if (folder !== undefined && (rec.folder || '') !== folder) { rec.folder = folder; dirty.push(rec); }
     first = first || rec;
   }
-  const renamed = await adoptRenamed(fresh, new Set(list.map(fileKey)), list.some(f => f.webkitRelativePath), folders);
+  const folderPick = list.some(f => f.webkitRelativePath);
+  const renamed = await adoptRenamed(fresh, new Set(list.map(fileKey)), folderPick, folders);
+  if (folderPick) for (const key of keepRemoved(fresh, new Set(list.map(fileKey)))) out.add(key);
   await Promise.all(dirty.map(r => putComic(r).catch(dbFail)));
   render();
   const needMeta = comics.some(c => needsBackfill(c) && handles.has(c.key));
@@ -1222,12 +1510,26 @@ async function handleFiles(files) {
   if (fresh.length) dlog(`Import fertig: ${fresh.length} neu, ${errors.length} Fehler`);
   if (errors.length) toast(`${comicsN(errors.length)} nicht lesbar${skipped.length ? `, ${skipped.length} übersprungen` : ''} (Details unter „Mehr“). ${errors[0]}`, { error: true });
   else if (skipped.length) toast(`${comicsN(skipped.length)} übersprungen (noch nicht aus iCloud geladen). Beim nächsten Verbinden wird erneut versucht. Details unter „Mehr“.`, { error: true });
-  else if (list.length > 1 || renamed) toast(`${comicsN(list.length)} verbunden${fresh.length ? `, ${fresh.length} neu indexiert` : ''}${renamed ? `, ${renamed} umbenannte erkannt (Lesestand bleibt)` : ''}.${restored ? ' ' + restoredText(restored) : ''}`);
+  else if (list.length > 1 || renamed) toast(`${comicsN(list.filter(f => !out.has(fileKey(f))).length)} verbunden${fresh.length ? `, ${fresh.length} neu eingelesen` : ''}${renamed ? `, ${renamed} umbenannte erkannt (Lesestand bleibt)` : ''}.${restored ? ' ' + restoredText(restored) : ''}`);
   const wanted = pendingKey && comics.find(c => c.key === pendingKey);
   if (wanted && handles.has(wanted.key)) { pendingKey = resumeKey = null; return startReading(wanted); }
   if (wanted && list.length === 1) { toast('Das war nicht die passende Datei. Bitte die Datei mit dem gleichen Namen wählen.', { error: true }); return; }
   pendingKey = resumeKey = null;
   if (list.length === 1 && first && !errors.length) startReading(first);
+}
+
+/** Umbenannte, aber entfernte Comics: der Eintrag in der Sperrliste zieht mit. Kürzt `fresh` und gibt die neuen Schlüssel zurück. */
+function keepRemoved(fresh, pickedKeys) {
+  const removed = getRemoved();
+  const pairs = matchRenames(removed.filter(r => !pickedKeys.has(r.key)), fresh);
+  for (const { rec, file } of pairs) {
+    rec.key = fileKey(file);
+    rec.name = file.name;
+    fresh.splice(fresh.indexOf(file), 1);
+    dlog(`Entfernt bleibt entfernt, auch umbenannt: ${file.name}`);
+  }
+  if (pairs.length) setRemoved(removed);
+  return pairs.map(p => p.rec.key);
 }
 
 /**
@@ -1263,14 +1565,6 @@ async function adoptRenamed(fresh, pickedKeys, folderPick, folders) {
   }
   if (prefsChanged) localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
   return pairs.length;
-}
-
-async function removeComic(c) {
-  if (!confirm(`„${c.title}“ aus der Bibliothek entfernen?\nDie Datei selbst bleibt unverändert.`)) return;
-  await deleteComic(c.key);
-  comics = comics.filter(x => x.key !== c.key);
-  handles.delete(c.key);
-  render();
 }
 
 // ---------------------------------------------------------------- Lesen

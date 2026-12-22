@@ -195,7 +195,7 @@ export class Reader {
     t.fitCycle.valueEl.textContent = FIT_SHORT[s.fit || 'fill'];
     t.spread.valueEl.textContent = SPREAD_LABEL[s.spread] || 'Auto';
     t.spread.setAttribute('aria-pressed', String(s.spread !== 'off'));
-    t.rtl.valueEl.textContent = s.rtl ? 'R → L' : 'L → R';
+    t.rtl.valueEl.textContent = s.rtl ? 'nach links' : 'nach rechts';
     t.rtl.setAttribute('aria-pressed', String(!!s.rtl));
     t.trim.valueEl.textContent = s.trim ? 'Auto' : 'Original';
     t.trim.setAttribute('aria-pressed', String(!!s.trim));
@@ -203,6 +203,11 @@ export class Reader {
     t.grid.hidden = !this.comic || this.comic.format === 'cbr';
     const has = !!(this.comic && (this.comic.chapters || []).length);
     t.chapters.hidden = !has;
+    // Gelber Rahmen nur bei etwas Umgestelltem (aria-pressed bleibt für VoiceOver)
+    const changed = { fitCycle: (s.fit || 'fill') !== DEFAULTS.fit, spread: (s.spread || DEFAULTS.spread) !== DEFAULTS.spread, rtl: !!s.rtl, trim: !s.trim };
+    for (const [k, on] of Object.entries(changed)) t[k].classList.toggle('changed', on);
+    const shown = [t.grid, t.chapters, t.fitCycle, t.spread, t.rtl, t.trim].filter(b => !b.hidden).length;
+    t.trim.style.gridColumn = `span ${3 - ((shown - 1) % 3)}`;            // wirkt nur im Dreier-Raster des Handys
     this.refreshChapter();
   }
 
@@ -224,6 +229,7 @@ export class Reader {
 
   // ------------------------------------------------------------------ Hilfe
   showHelp() {
+    this.hideEnd();                                   // die Karte "Nächster Band" schiene sonst durch die Hilfe
     const rtl = this.settings.rtl;
     const zone = (title, text) => el('div', { class: 'help-zone' }, el('strong', {}, title), el('span', {}, text));
     const item = (name, text) => el('div', { class: 'help-item' }, icon(name), el('span', {}, text));
@@ -231,20 +237,23 @@ export class Reader {
     this.help.replaceChildren(
       el('h2', {}, 'So bedienst du den Reader'),
       el('div', { class: 'help-zones' },
-        zone(rtl ? 'Weiter' : 'Zurück', 'Antippen blättert. Bei vergrößerter Seite erst weiterscrollen.'),
-        zone('Mitte', 'Einmal tippen: Leisten ein/aus. Doppelt tippen: zoomen.'),
-        zone(rtl ? 'Zurück' : 'Weiter', 'Antippen blättert. Bei vergrößerter Seite erst weiterscrollen.')),
+        zone(rtl ? 'Weiter' : 'Zurück', 'Tippen blättert'),
+        zone('Mitte', 'Einmal tippen: Leisten ein oder aus. Doppelt tippen: zoomen.'),
+        zone(rtl ? 'Zurück' : 'Weiter', 'Tippen blättert')),
       el('div', { class: 'help-list' },
-        item('move-horizontal', 'Doppeltippen: Ganze Seite → Breite → 2,5× → zurück'),
-        item('arrow-left-right', 'Nach links/rechts wischen blättert, zwei Finger zoomen, ein Finger verschiebt'),
-        item('chevron-left', 'Lang nach unten wischen: zurück zur Bibliothek'),
-        hasGrid ? item('layout-grid', 'Seitenübersicht mit Vorschaubildern') : null,
+        el('h3', {}, 'Gesten'),
+        item('arrow-left-right', 'Nach links oder rechts wischen blättert'),
+        item('maximize-2', 'Doppelt tippen: Ganze Seite → Breite → 2,5× → zurück'),
+        item('scaling', 'Zwei Finger zoomen, ein Finger verschiebt. Vergrößert scrollt Tippen am Rand erst weiter'),
+        item('chevron-down', 'Lang nach unten wischen: zurück zur Bibliothek'),
         item('hash', 'Auf „12 / 48“ tippen: Seitenzahl eintippen und springen'),
-        item('maximize', 'Anpassen: Füllen (Standard, Seite bleibt ganz sichtbar, wird bis 15 % gestreckt), Ganze Seite oder Breite (gilt für die Serie)'),
-        item('crop', 'Ränder: Weiße oder schwarze Ränder automatisch abschneiden'),
-        item('arrow-left-right', 'Richtung: Rechts → Links für Manga (gilt für die Serie)'),
+        el('h3', {}, 'Untere Leiste'),
+        hasGrid ? item('layout-grid', 'Übersicht: alle Seiten als Vorschaubilder') : null,
+        item('list', 'Kapitel: Liste zum Springen'),
+        item('maximize', 'Anpassen: Füllen (Standard, die Seite bleibt ganz sichtbar, bis 15 % gestreckt), Ganze Seite oder Breite. Gilt für die Serie'),
         item('book-open', 'Doppelseite: Auto zeigt zwei Seiten nur im Querformat'),
-        item('list', 'Kapitel: Liste zum Springen')),
+        item('arrow-left-right', 'Richtung: nach links für Manga. Gilt für die Serie'),
+        item('crop', 'Ränder: weiße oder schwarze Ränder abschneiden')),
       el('button', { class: 'btn primary', type: 'button' }, 'Verstanden'));
     this.help.hidden = false;
     this.help.setAttribute('tabindex', '-1');
@@ -269,7 +278,7 @@ export class Reader {
     this.sheetBody.replaceChildren(...chapters.map((c, i) => el('button', {
       class: 'chapter', type: 'button', role: 'option', 'aria-selected': String(i === cur),
       onclick: () => { this.toggleSheet(false); this.show(c.start); },
-    }, el('span', { class: 'ck' }, i === cur ? '✓' : ''), el('span', { class: 'ct' }, c.title), el('span', { class: 'muted' }, `S. ${c.start + 1}`))));
+    }, el('span', { class: 'ck' }, i === cur ? icon('check') : null), el('span', { class: 'ct' }, c.title), el('span', { class: 'muted' }, `S. ${c.start + 1}`))));
     const r = this.tools.chapters.getBoundingClientRect(), vw = this.root.clientWidth, vh = this.root.clientHeight;
     const w = Math.min(340, vw - 24);
     this.sheetBody.style.width = w + 'px';
@@ -456,7 +465,6 @@ export class Reader {
       if (atEnd) this.jumpToEnd();
       else if (keepZoom) this.jumpToStart();
       this.updateChrome();
-      this.updateNext();
       this.hooks.onPage && this.hooks.onPage(p, p + pages.length - 1);
       if (this.comic) this.keepAwake();                     // setzt auch den Leerlauf-Zähler zurück
       this.trim(p);
@@ -823,9 +831,9 @@ export class Reader {
     this.flashTimer = setTimeout(() => { this.message.hidden = true; }, Math.max(1200, text.length * 55));
   }
 
-  /** Am Ende des Bandes: kein Dialog in der Mitte, nur die Randkarte kurz hervorheben (sie steht auf der letzten Seite ohnehin da). */
+  /** Weiter auf der letzten Seite: kein Dialog in der Mitte, nur die Randkarte zeigen und kurz hervorheben. */
   showEnd() {
-    if (this.nextTab.hidden) this.updateNext();
+    this.updateNext();
     this.nextTab.classList.remove('pulse'); void this.nextTab.offsetWidth; this.nextTab.classList.add('pulse');
   }
 
@@ -851,7 +859,7 @@ export class Reader {
     info.cover ? el('img', { src: info.cover, alt: '' }) : el('span', { class: 'nt-ph', 'aria-hidden': 'true' }),
     el('span', { class: 'nt-title' }, info.short || info.title),
     info.linked ? null : el('span', { class: 'nt-hint' }, 'nicht verbunden'));
-    t.replaceChildren(card, lib);
+    t.replaceChildren(el('span', { class: 'nt-head' }, 'Nächster Band'), card, lib);
     t.hidden = false;
   }
 
@@ -894,7 +902,8 @@ export class Reader {
     });
 
     addEventListener('keydown', e => {
-      if (!this.comic || this.root.hidden || !this.sheet.hidden || (e.target && e.target.type === 'number')) return;
+      if (!this.comic || this.root.hidden || (e.target && e.target.type === 'number')) return;
+      if (!this.sheet.hidden) { if (e.key === 'Escape') this.toggleSheet(false); return; }   // Kapitelliste offen
       if (this.closeGrid) { if (e.key === 'Escape') this.closeGrid(); return; }               // Seitenübersicht offen: Tasten gehören ihr
       const tag = e.target && e.target.tagName;
       if (tag === 'BUTTON' || tag === 'INPUT' || tag === 'SELECT') { if (e.key === ' ' || e.key === 'Enter' || e.key.startsWith('Arrow')) return; }   // Bedienelement hat den Fokus
@@ -995,7 +1004,7 @@ export class Reader {
     }
     this.lastTap = { t: now, x: p.x, y: p.y };
     clearTimeout(this.tapTimer);
-    this.tapTimer = setTimeout(() => { this.lastTap = null; this.toggleBars(); }, 280);
+    this.tapTimer = setTimeout(() => { this.lastTap = null; this.toggleBars(); this.updateNext(); }, 280);   // updateNext zeigt nur auf der letzten Seite etwas
   }
 
   onWheel(e) {

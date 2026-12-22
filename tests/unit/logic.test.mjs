@@ -42,6 +42,17 @@ test('Sicherung: jüngerer Lesestand gewinnt, älterer überschreibt nichts', ()
   assert.equal(local[0].page, 8);
 });
 
+test('Sicherung: entfernte Comics kommen nicht zurück und werden mitgesichert', () => {
+  const read = (list, removed) => parseBackup(JSON.stringify(buildBackup(list, {}, 1, removed)));
+  // hier entfernt, in der Sicherung noch enthalten
+  const here = mergeBackup([], read([comic('a.cbz')]), [{ ...comic('a.cbz'), removed: 5 }]);
+  assert.equal(here.added, 0);
+  // auf dem anderen Gerät entfernt: Liste wird übernommen, Vorhandenes bleibt
+  const other = mergeBackup([comic('b.cbz')], read([], [{ ...comic('b.cbz'), removed: 5 }, { ...comic('c.cbz'), removed: 6 }]));
+  assert.deepEqual(other.removed.map(r => r.name), ['c.cbz']);
+  assert.equal(other.comics.length, 1);
+});
+
 test('Sicherung: fremde Dateien werden abgelehnt', () => {
   assert.throws(() => parseBackup('{'), /kein JSON/);
   assert.throws(() => parseBackup('{"app":"x"}'), /Keine Sicherung/);

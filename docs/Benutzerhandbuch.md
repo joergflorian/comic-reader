@@ -28,7 +28,7 @@ Die App **kopiert keine Comics**. Sie liest die Dateien nur, wenn du ein Comic �
 
 | Aktion | Wo |
 |---|---|
-| Ordner verbinden | **Mehr (Zahnrad) → Ordner wählen**, oder in der gelben Infoleiste **Ordner verbinden** |
+| Ordner verbinden | **Mehr → Ordner wählen**, oder in der Hinweiszeile **Ordner verbinden** |
 | Einzelne Dateien verbinden | **Mehr → Einzelne Dateien wählen** |
 
 Wichtig zu wissen:
@@ -37,51 +37,53 @@ Wichtig zu wissen:
 - Beim Verbinden werden **neue** Comics eingelesen (Cover, Seitenzahl, Titel), **bekannte** nur wieder verbunden. Das Einlesen kann bei vielen Comics etwas dauern, der Bildschirm bleibt währenddessen an.
 - **Umbenannte Dateien** erkennt die App an der Dateigröße. Der Lesestand bleibt erhalten. Ist die Zuordnung nicht eindeutig (zwei Dateien mit gleicher Größe), rät die App nicht.
 - Liegt eine Datei nur in iCloud und ist nicht geladen, dauert das erste Öffnen länger. Die App zeigt dann einen Hinweis.
-- Beim Einlesen eines Ordners erscheint nach wenigen Sekunden „*Name* (1,3 GB) wird aus iCloud geladen … 0:42“. Mit **Überspringen** geht es mit der nächsten Datei weiter. Die übersprungene Datei steht unter *Ansicht → Nicht lesbare Dateien* und wird beim nächsten Verbinden erneut versucht. Am sichersten: vorher in der Dateien-App den Ordner lange drücken → **Jetzt laden**.
+- Beim Einlesen eines Ordners erscheint nach wenigen Sekunden „*Name* (1,3 GB) wird aus iCloud geladen … 0:42“. Mit **Überspringen** geht es mit der nächsten Datei weiter. Die übersprungene Datei steht unter *Mehr → Nicht lesbare Dateien* und wird beim nächsten Verbinden erneut versucht. Am sichersten: vorher in der Dateien-App den Ordner lange drücken → **Jetzt laden**.
 - Ist in einem Ordner die Datei `comicreader-backup.json` (siehe [Sicherung](#6-sicherung-und-daten)), wird sie beim Verbinden automatisch eingespielt.
 
 ## 3. Die Bibliothek
 
 ### Weiterlesen
 
-Oben steht das **zuletzt gelesene Comic groß** mit Cover, Titel, Seite und Fortschrittsbalken. Daneben stehen weitere angefangene Comics als kleine Cover, **eines pro Serie**. „Alle ›“ öffnet den Filter „Angefangen“.
+Oben stehen bis zu **drei angefangene Comics** mit Cover, Serie, Band, Seite und Fortschrittsbalken, **eines pro Serie**. Alle angefangenen zeigt der Filter **Angefangen**.
 
 ### Filter und Suche
 
 - **Alle · Ungelesen · Angefangen · Gelesen** schalten die Ansicht um, die Zahlen zeigen die Anzahl.
 - **Neu** erscheint nur, wenn beim Verbinden neue Comics dazugekommen sind. Ein Comic ist neu, bis du es öffnest, als gelesen markierst oder unter **Mehr → Neu-Markierungen entfernen** die Marke löschst. Beim allerersten Einlesen einer leeren Bibliothek gibt es keine „Neu“-Marken.
-- Die **Lupe** sucht in Titel, Dateiname, Serie und Ordner.
+- Das **Suchfeld** findet Titel, Dateiname, Serie und Ordner. Findet es nichts, setzt **Suche und Filter zurücksetzen** alles zurück.
 
-### Darstellung (Regler-Symbol)
+### Darstellung
 
-Das Menü ist eine schmale, beschriftete Leiste unter dem Knopf. Das Symbol jedes Knopfs zeigt die aktuelle Wahl, darunter steht der Name der Einstellung. Antippen klappt links daneben eine Liste mit den Möglichkeiten (Symbol und Text) auf; eine Auswahl wirkt sofort und lässt das Untermenü offen. Zum nächsten Punkt einfach dessen Symbol antippen, neben das Menü tippen oder Esc schließt alles. Bildschirmleser lesen Einstellung und aktuelle Wahl vor.
+Das Menü ist eine schmale Leiste unter dem Knopf. Jede Zeile zeigt Symbol, Name und darunter die **aktuelle Wahl**. Antippen klappt links daneben eine Liste mit den Möglichkeiten auf; eine Auswahl wirkt sofort. Neben das Menü tippen oder Esc schließt alles.
 
 | Knopf | Möglichkeiten |
 |---|---|
-| Ansicht | Raster oder Liste |
+| Anordnung | Raster oder Liste |
 | Größe | Winzig, Klein, Mittel, Groß (Karten im Raster, Umschlag und Schrift in der Liste) |
 | Sortieren | Zuletzt gelesen, Name A–Z, Hinzugefügt |
 | Gruppieren | Keine, Ordner, Serie, Status, Format, Anfangsbuchstabe |
 | Gelesene Comics | Zeigen, Abdunkeln, Ausblenden |
-| Erscheinungsbild | System (folgt dem iPad), Hell, Dunkel |
+| Hell/Dunkel | System (folgt dem iPad), Hell, Dunkel |
 
 Im hellen Erscheinungsbild sind die Fläche und die Dialoge hell, die Kopfleiste mit den Infozeilen bleibt dunkel. Der **Reader ist immer dunkel**, damit das Lesen nicht blendet.
 
 ### Gruppen
 
-- Das **Doppelpfeil-Symbol** in der Kopfzeile (links neben „Darstellung“, nur bei Gruppierung) klappt alle Gruppen ein oder aus.
+- Im Raster stehen die Serien **nebeneinander**. Passt eine nicht mehr in die Reihe, läuft sie in der nächsten mit „Forts.“ weiter.
+- **Zuklappen** bzw. **Aufklappen** oben klappt alle Gruppen auf einmal. Eine zugeklappte Serie erscheint als Stapel.
 - Die Kopfzeile einer Gruppe antippen klappt sie auf oder zu. Die Kopfzeile bleibt beim Scrollen oben sichtbar.
-- Der **Doppelhaken** rechts markiert die ganze Gruppe als gelesen, bzw. wieder als ungelesen.
-- Der **Stift** (bei „Gruppieren nach Serie“) öffnet die Serien-Zuweisung, siehe [Serien und Gruppen](#4-serien-und-gruppen).
+- In der **Listenansicht** markiert **Alle gelesen** (bzw. **Alle ungelesen**) rechts die ganze Gruppe.
+- **Serie ändern** (Listenansicht, bei „Gruppieren nach Serie“) öffnet die Serien-Zuweisung, siehe [Serien und Gruppen](#4-serien-und-gruppen).
 
 ### Einzelne Comics
 
 - **Antippen** öffnet das Comic. Ist der Ordner nicht verbunden, fragt die App nach dem Ordner und öffnet es danach.
-- **„⋯“ auf der Karte** oder **lang drücken** öffnet das Menü: als gelesen/ungelesen markieren, Lesefortschritt zurücksetzen, Serie ändern, aus der Bibliothek entfernen. Beim Entfernen bleibt die Datei selbst unverändert.
+- **„⋯“ unter dem Cover** oder **lang drücken** öffnet das Menü: als gelesen oder ungelesen markieren, wieder bei Seite 1 beginnen, Serie ändern, aus der Bibliothek entfernen. Markieren und Entfernen lassen sich mit **Rückgängig** zurücknehmen.
+- **Entfernte Comics** bleiben auch beim nächsten Verbinden draußen und stehen unter **Mehr → Entfernte Comics**. Die Datei selbst bleibt unverändert.
 
-### Auswählen (Häkchen-Symbol)
+### Auswählen
 
-Mehrere Comics antippen, dann unten **Gelesen**, **Ungelesen**, **Serie** oder **Entfernen**, zum Schluss **Fertig**.
+Comics antippen oder bei einer Serie **Alle wählen**, dann oben **Als gelesen**, **Als ungelesen**, **Serie** oder **Entfernen**, zum Schluss **Fertig**.
 
 ## 4. Serien und Gruppen
 
@@ -93,7 +95,7 @@ Mehrere Comics antippen, dann unten **Gelesen**, **Ungelesen**, **Serie** oder *
 
 **Von Hand.** Wenn die Automatik falsch liegt:
 
-1. Stift in der Gruppenkopfzeile, **Serie** in der Auswahl oder **Serie ändern** im Kartenmenü.
+1. **Serie ändern** in der Gruppenkopfzeile der Liste, **Serie** in der Auswahl oder **Serie ändern** im Kartenmenü.
 2. Einen Namen eintippen oder eine vorhandene Serie wählen. Wählst du eine vorhandene Serie, werden die Gruppen zusammengeführt.
 3. **Automatisch** hebt die Zuweisung wieder auf.
 
@@ -127,16 +129,16 @@ Nach einem **Sprung** um mehr als zwei Seiten (Schieber, Seitenzahl, Übersicht)
 | Kapitel | Liste zum Springen, wenn der Sammelband Unterordner hat |
 | Anpassen | **Füllen** (Standard: Seite bleibt ganz sichtbar und wird bis zu 15 % gestreckt), **Ganze Seite**, **Breite** |
 | Doppelseite | Auto (nur im Querformat), Immer, Aus |
-| Richtung | L → R oder R → L (Manga) |
+| Richtung | nach rechts oder nach links (Manga) |
 | Ränder | Weiße oder schwarze Ränder automatisch abschneiden |
 
 Auf dem Handy (schmaler Bildschirm oder Querformat) ist „Anpassen“ eine einfache Kachel: jeder Tipp schaltet zur nächsten Anpassung weiter. Die Leiste ist dort niedriger, damit mehr von der Seite sichtbar bleibt.
 
-**Anpassen** und **Richtung** gelten je Serie, **Doppelseite** und **Ränder** überall. Das „?“ oben im Reader erklärt alle Symbole.
+Ein gelber Rahmen zeigt, was nicht auf der Grundeinstellung steht. **Anpassen** und **Richtung** gelten je Serie, **Doppelseite** und **Ränder** überall. Das „?“ oben im Reader erklärt alle Symbole.
 
 ### Letzte Seite
 
-Am rechten Rand (bei Manga am linken) erscheint der **nächste ungelesene Band** der Serie als Cover. Antippen öffnet ihn. **Bibliothek** führt zurück. Folgt kein ungelesener Band, steht dort „Ende“. Bereits gelesene Bände werden übersprungen.
+Tippe auf der letzten Seite noch einmal oder blättere weiter: Am rechten Rand (bei Manga am linken) erscheint **Nächster Band** mit dem Cover des nächsten ungelesenen Bandes. Antippen öffnet ihn. **Bibliothek** führt zurück. Folgt kein ungelesener Band, steht dort „Ende“.
 
 ### Bildschirm
 
@@ -152,7 +154,7 @@ Beim Lesen bleibt der Bildschirm an. Nach 20 Minuten ohne Tippen oder Umblätter
 
 - **Mehr → Sicherung speichern** erzeugt `comicreader-backup.json` und öffnet das Teilen-Blatt. Dort **In Dateien sichern** und am besten **in den Comic-Ordner** legen. Das ist ein Tippen, Safari darf nicht selbst in iCloud schreiben.
 - Die Sicherung enthält Lesestand, Titel, Serien, Bandnummern, Ordner und deine Ansichts-Einstellungen. Sie enthält **keine Cover und keine Comics** (Cover entstehen beim Verbinden neu).
-- Eine gelbe Zeile und ein **Punkt am Zahnrad** erinnern, wenn die Sicherung nicht aktuell ist. Das **×** blendet die Erinnerung drei Tage aus.
+- Ein **Punkt an „Mehr“** zeigt, dass Neues ungesichert ist. Nach zwei Wochen ohne Sicherung kommt eine Hinweiszeile; das **×** blendet sie drei Tage aus.
 - **Einspielen:** Liegt die Sicherung im Comic-Ordner, wird sie beim **Ordner wählen** automatisch eingelesen. Alternativ **Mehr → Sicherung einspielen**. Beim Einspielen wird nichts gelöscht; bei bekannten Comics gewinnt der jüngere Lesestand.
 
 ## 7. Updates
@@ -161,7 +163,7 @@ Die App prüft bei jedem Öffnen, ob es eine neue Version gibt. Ist noch nichts 
 
 Sind Comics verbunden, wartet sie auf dich, damit die Verbindung nicht ungefragt verloren geht:
 
-- In der Bibliothek erscheint ein **gelber Punkt am Zahnrad** und eine Zeile **„Neue Version verfügbar“** mit dem Knopf **Aktualisieren** (auch unter **Mehr → Neue Version installieren**).
+- In der Bibliothek erscheint ein **gelber Punkt an „Mehr“** und eine Zeile **„Neue Version verfügbar“** mit dem Knopf **Aktualisieren** (auch unter **Mehr → Neue Version installieren**).
 - Beim Lesen steht oben rechts ein Chip **Update**.
 
 Nach dem Tippen startet die App neu. Wähle den Comic-Ordner einmal erneut: Das zuletzt geöffnete Comic geht dann auf derselben Seite weiter. (Safari erlaubt es nicht, die Verbindung zu den Dateien über den Neustart zu behalten, deshalb ist dieser eine Schritt nötig.) Die Version steht unten in der Bibliothek und unter **Mehr**, z. B. „Version 1.0.34 RC“. RC steht für Release Candidate, also „fast fertig, wird getestet“.
@@ -176,7 +178,7 @@ Nach dem Tippen startet die App neu. Wähle den Comic-Ordner einmal erneut: Das 
 | Cover fehlt oder ist grau | Ordner erneut verbinden, die App erzeugt fehlende Cover neu. |
 | Falsche Gruppierung | Siehe [Serien und Gruppen](#4-serien-und-gruppen). |
 | Lesestand weg | **Mehr → Sicherung einspielen** oder die Sicherung im Comic-Ordner ablegen und den Ordner verbinden. |
-| Etwas verhält sich seltsam | **Mehr → Protokoll → Teilen** und die Datei weitergeben. Das Protokoll bleibt auf dem Gerät, bis du es teilst. Dateinamen deiner Comics können darin vorkommen. |
+| Etwas verhält sich seltsam | **Mehr → Hilfe → Protokoll öffnen → Teilen** und die Datei weitergeben. Das Protokoll bleibt auf dem Gerät, bis du es teilst. Dateinamen deiner Comics können darin vorkommen. |
 
 ## 9. Unterstützte Formate und Grenzen
 

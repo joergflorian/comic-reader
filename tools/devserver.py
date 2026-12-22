@@ -44,13 +44,26 @@ def append(client, sid, lines):
         return len(lines)
 
 
+# Der Server lauscht im ganzen WLAN (nötig für den iPad-Test): ausgeliefert wird nur, was die App selbst braucht.
+# Alles andere (.git, logs, testdata, node_modules …) bleibt unsichtbar. Geprüft wird der aufgelöste Pfad auf der Platte,
+# damit Großschreibung, %-Kodierung oder Windows-Kurznamen die Sperre nicht umgehen.
+SERVED = {'index.html', 'styles.css', 'sw.js', 'manifest.webmanifest', 'src', 'vendor', 'icons'}
+
+
+def allowed(path):
+    rel = os.path.relpath(os.path.realpath(path), os.path.realpath(ROOT))
+    if rel == '.':
+        return True
+    parts = rel.split(os.sep)
+    return parts[0].lower() in SERVED and not any(p.startswith('.') for p in parts)
+
+
 class Handler(SimpleHTTPRequestHandler):
-    def do_GET(self):
-        # Der Server lauscht im ganzen WLAN (nötig für den iPad-Test): Repository-Interna und Protokolle nicht ausliefern
-        if self.path.split('?')[0].startswith(('/.git', '/logs')):
+    def send_head(self):                                  # gilt für GET und HEAD
+        if not allowed(self.translate_path(self.path)):
             self.send_error(404)
-            return
-        super().do_GET()
+            return None
+        return super().send_head()
 
     def do_POST(self):
         if self.path != '/log':

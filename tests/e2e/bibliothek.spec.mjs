@@ -2,15 +2,15 @@ import { test, expect, library, card, openComic, showBars, pickFiles, comicFile 
 
 test('Einlesen: Serien werden gruppiert, Lesestand überlebt das Neuladen', async ({ page }) => {
   await library(page);
-  await expect(page.locator('.group-title')).toContainText(['Alpha', 'Einzelbände']);
+  await expect(page.locator('.group-title')).toContainText(['Alpha', 'Beta']);
   await openComic(page, 'Beta');
   await showBars(page);
   await page.getByRole('slider', { name: 'Seite' }).fill('4');
   await expect(page.locator('.pos')).toContainText('4');
   await page.getByRole('button', { name: 'Zurück zur Bibliothek' }).click();
-  await expect(card(page, 'Beta').locator('.card-meta')).toContainText('Seite 4 von 8');
+  await expect(card(page, 'Beta').locator('.card-label')).toContainText('S. 4');
   await page.reload();
-  await expect(card(page, 'Beta').locator('.card-meta')).toContainText('Seite 4 von 8');
+  await expect(card(page, 'Beta').locator('.card-label')).toContainText('S. 4');
   await expect(page.locator('#infobar')).toContainText('Ordner nicht verbunden');
 });
 
@@ -51,23 +51,23 @@ test('Filter „Neu“: nach dem letzten neuen Comic ist die Liste nicht leer', 
 
 test('Gruppen: der Einklappen-Knopf zählt ausgeblendete Gruppen nicht mit', async ({ page }) => {
   await library(page, ['Alpha 01.cbz', 'Alpha 02.cbz', 'Beta 01.cbz', 'Beta 02.cbz']);
-  await page.getByRole('button', { name: '2 Comics in „Beta“ als gelesen markieren' }).click({ trial: true });
-  page.once('dialog', d => d.accept());
-  await page.getByRole('button', { name: '2 Comics in „Beta“ als gelesen markieren' }).click();
+  await page.getByRole('button', { name: 'Auswählen', exact: true }).click();
+  await page.locator('.sgroup', { hasText: 'Beta' }).getByRole('button', { name: 'Alle wählen' }).click();
+  await page.getByRole('button', { name: 'Als gelesen', exact: true }).click();
   await page.locator('#viewBtn').click();
   await page.getByRole('button', { name: /^Gelesene Comics/ }).click();
   await page.getByRole('button', { name: 'Ausblenden', exact: true }).click();
   await page.keyboard.press('Escape');
   await page.locator('.group-title', { hasText: 'Alpha' }).click();
-  await expect(page.locator('#foldBtn')).toHaveAttribute('aria-label', 'Alle Gruppen ausklappen');
+  await expect(page.locator('#foldBtn')).toHaveAttribute('aria-label', 'Alle aufklappen');
 });
 
 test('Darstellung: Listenansicht und Erscheinungsbild bleiben gespeichert', async ({ page }) => {
   await library(page);
   await page.locator('#viewBtn').click();
-  await page.getByRole('button', { name: /^Ansicht/ }).click();
+  await page.getByRole('button', { name: /^Anordnung/ }).click();
   await page.getByRole('button', { name: 'Liste', exact: true }).click();
-  await page.getByRole('button', { name: /^Erscheinungsbild/ }).click();
+  await page.getByRole('button', { name: /^Hell\/Dunkel/ }).click();
   await page.getByRole('button', { name: 'Hell', exact: true }).click();
   await page.reload();
   await expect(page.locator('.list').first()).toBeVisible();
@@ -79,7 +79,14 @@ test('Sicherung: nach dem Neuladen gilt sie nicht fälschlich als veraltet', asy
   await openComic(page, 'Zeta');
   await showBars(page);
   await page.getByRole('button', { name: 'Zurück zur Bibliothek' }).click();
-  await page.evaluate(() => { navigator.share = undefined; navigator.canShare = undefined; });
+  // Erst nur der Punkt an „Mehr“, die Hinweiszeile erst nach zwei Wochen ohne Sicherung
+  await expect(page.locator('#settingsBtn')).toHaveClass(/dot/);
+  await expect(page.locator('#infobar')).toBeHidden();
+  await page.evaluate(() => {
+    navigator.share = undefined; navigator.canShare = undefined;
+    localStorage.setItem('cr.backupSince', String(Date.now() - 15 * 864e5));
+  });
+  await page.locator('#filters').getByRole('button', { name: /^Alle/ }).click();
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Sichern', exact: true }).click();
   await download;
