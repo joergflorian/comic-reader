@@ -160,7 +160,7 @@ Beim Lesen bleibt der Bildschirm an. Nach 20 Minuten ohne Tippen oder Umblätter
 
 **Sicherung:**
 
-- **Mehr → Sicherung speichern** erzeugt `comicreader-backup.json` und öffnet das Teilen-Blatt. Dort **In Dateien sichern** und am besten **in den Comic-Ordner** legen. Das ist ein Tippen, Safari darf nicht selbst in iCloud schreiben.
+- **Mehr → Sicherung speichern** erzeugt `comicreader-backup.json` und öffnet das Teilen-Blatt. Dort **In Dateien sichern** und am besten **in den Comic-Ordner** legen. Das ist ein Tippen, Safari darf nicht selbst in iCloud schreiben. Unter Windows und Android landet die Datei im Download-Ordner: von dort in den Comic-Ordner verschieben.
 - Die Sicherung enthält Lesestand, Titel, Serien, Bandnummern, Ordner und deine Ansichts-Einstellungen. Sie enthält **keine Cover und keine Comics** (Cover entstehen beim Verbinden neu).
 - Ein **Punkt an „Mehr“** zeigt, dass Neues ungesichert ist. Nach zwei Wochen ohne Sicherung kommt eine Hinweiszeile; das **×** blendet sie drei Tage aus.
 - **Einspielen:** Liegt die Sicherung im Comic-Ordner, wird sie beim **Ordner wählen** automatisch eingelesen. Alternativ **Mehr → Sicherung einspielen**. Beim Einspielen wird nichts gelöscht; bei bekannten Comics gewinnt der jüngere Lesestand.

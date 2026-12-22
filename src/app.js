@@ -795,17 +795,31 @@ function backupAge() {
   return last ? ago(last) : 'noch nie';
 }
 
+function download(file) {
+  const a = el('a', { href: URL.createObjectURL(file), download: file.name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+/** Teilen-Blatt, wo es geht; sonst als Download. Chrome und Edge sagen bei canShare() ja und lehnen dann z. B. JSON ab. */
+async function shareOrDownload(file, title, share = true) {
+  if (share && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title }); return 'shared'; }
+    catch (e) {
+      if (e && e.name === 'AbortError') throw e;          // selbst abgebrochen
+      dlog(`Teilen abgelehnt, stattdessen Download: ${(e && e.message) || e}`, 'warn');
+    }
+  }
+  download(file);
+  return 'downloaded';
+}
+
 async function exportBackup() {                           // synchron aus einem Tippen starten (Teilen-Blatt braucht eine Geste)
   const data = currentBackup();
   const file = new File([JSON.stringify(data)], BACKUP_NAME, { type: 'application/json' });
-  try {
-    if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file], title: 'Comic-Reader Sicherung' });
-    else {
-      const a = el('a', { href: URL.createObjectURL(file), download: BACKUP_NAME });
-      document.body.append(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-    }
-  } catch (e) {
+  let how;
+  try { how = await shareOrDownload(file, 'Comic-Reader Sicherung', APPLE); }     // Teilen-Blatt braucht nur das iPad („In Dateien sichern“)
+  catch (e) {
     if (e && e.name === 'AbortError') return;             // abgebrochen: nichts merken
     toast('Sichern ging nicht: ' + ((e && e.message) || e), { error: true });
     return;
@@ -814,7 +828,9 @@ async function exportBackup() {                           // synchron aus einem 
   localStorage.setItem('cr.backupSeen', String(data.exported));
   localStorage.setItem('cr.lastExport', String(Date.now()));
   dlog(`Sicherung gespeichert: ${data.comics.length} Comics`);
-  toast('Sicherung gespeichert. Lege sie in den Comic-Ordner: Dann wird sie beim Verbinden automatisch eingelesen.');
+  toast(how === 'downloaded'
+    ? 'Sicherung liegt im Download-Ordner. Verschiebe sie in den Comic-Ordner: Dann wird sie beim Verbinden automatisch eingelesen.'
+    : 'Sicherung gespeichert. Lege sie in den Comic-Ordner: Dann wird sie beim Verbinden automatisch eingelesen.');
   render();
 }
 
@@ -1374,10 +1390,8 @@ function openLog(which = 'current') {
       }),
       act('upload', 'Teilen', async () => {
         const file = new File([logText(which)], 'comicreader-protokoll.txt', { type: 'text/plain' });
-        try {
-          if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file], title: 'Comic-Reader Protokoll' });
-          else { const a = el('a', { href: URL.createObjectURL(file), download: file.name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); }
-        } catch (e) { if (!e || e.name !== 'AbortError') toast('Teilen ging nicht: ' + ((e && e.message) || e), { error: true }); }
+        try { await shareOrDownload(file, 'Comic-Reader Protokoll'); }
+        catch (e) { if (!e || e.name !== 'AbortError') toast('Teilen ging nicht: ' + ((e && e.message) || e), { error: true }); }
       }),
       act('x', 'Leeren', () => { clearLog(); openLog(which); }, 'danger')));
   box.scrollTop = box.scrollHeight;

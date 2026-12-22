@@ -75,3 +75,17 @@ test('PC: der gewählte Ordner wird gemerkt und nach dem Neuladen von selbst ver
   await expect(page.locator('#infobar')).toBeHidden();
   await expect(page.locator('#reader')).toBeHidden();
 });
+
+// Chrome und Edge lehnen beim Teilen manche Dateiarten ab (JSON): „Permission denied“, obwohl canShare() ja sagt
+test('Sicherung speichern klappt auch, wenn der Browser das Teilen ablehnt', async ({ page }) => {
+  await library(page);
+  await page.evaluate(() => {
+    navigator.canShare = () => true;
+    navigator.share = () => Promise.reject(new DOMException('Permission denied', 'NotAllowedError'));
+  });
+  await page.getByRole('button', { name: 'Mehr', exact: true }).click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('menuitem', { name: /Sicherung speichern/ }).click();
+  expect((await download).suggestedFilename()).toBe('comicreader-backup.json');
+  await expect(page.locator('#toast')).toContainText('Download');
+});

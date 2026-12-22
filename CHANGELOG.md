@@ -1,5 +1,9 @@
 # Änderungen
 
+## 1.0.45 RC (2026-12-22)
+
+- Behoben: „Sicherung speichern“ scheiterte unter Windows und Android mit „Permission denied“; die Datei wird dort jetzt heruntergeladen
+
 ## 1.0.44 RC (2026-12-22)
 
 - „Weiterlesen“: nur abgehakte Bände zählen nicht mehr als gelesen; ein früher angefangener Band verdrängt den nächsten nicht; Berechnung bei großen Bibliotheken schlanker
