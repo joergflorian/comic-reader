@@ -87,6 +87,7 @@ test('Sicherung: nach dem Neuladen gilt sie nicht fälschlich als veraltet', asy
   await expect(page.locator('#infobar')).toBeHidden();
   await page.evaluate(() => {
     navigator.share = undefined; navigator.canShare = undefined;
+    delete window.showSaveFilePicker;                              // hier zählt der Download
     localStorage.setItem('cr.backupSince', String(Date.now() - 15 * 864e5));
   });
   await page.locator('#filters').getByRole('button', { name: /^Alle/ }).click();

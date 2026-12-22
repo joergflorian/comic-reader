@@ -1,5 +1,11 @@
 # Änderungen
 
+## 1.0.46 RC (2026-12-22)
+
+- Windows: „Sicherung speichern“ öffnet „Speichern unter“ und startet im Comic-Ordner; scheitert das Fenster, wird die Datei heruntergeladen
+- iPhone und iPad als App vom Home-Bildschirm: die Lücke zwischen Suche und Filtern ist weg
+- Handy: Suchfeld zeigt seinen Text vollständig; „Einzelband“ wird nicht mehr getrennt
+
 ## 1.0.45 RC (2026-12-22)
 
 - Behoben: „Sicherung speichern“ scheiterte unter Windows und Android mit „Permission denied“; die Datei wird dort jetzt heruntergeladen

@@ -62,7 +62,8 @@ button, select, input { font: inherit; color: inherit; }
   padding-left: calc(var(--edge) + var(--safe-l)); padding-right: calc(var(--edge) + var(--safe-r));
 }
 /* Zeile 1 (Titel, Suche, Mehr) scrollt weg */
-.lib-head { display: flex; align-items: center; gap: 12px; padding: calc(8px + var(--safe-t)) 0 calc(4px + var(--safe-t)); }
+.lib-title { position: relative; z-index: 9; }   /* über Zeile 2, die um die Höhe der Statusleiste darunterreicht */
+.lib-head { display: flex; align-items: center; gap: 12px; padding: calc(8px + var(--safe-t)) 0 4px; }
 .lib-head h1 { font-size: 28px; letter-spacing: -.01em; margin-right: auto; }
 .lib-search { position: relative; flex: 0 1 380px; min-width: 0; }
 #searchIcon { position: absolute; left: 12px; top: 0; height: 44px; display: flex; align-items: center; color: var(--muted); pointer-events: none; }
@@ -696,6 +697,9 @@ div.group-title { cursor: default; }
 .sgroup button.group-title .count { font-size: 12px; }
 /* Einzelheft ohne Nummer: der ganze Name unter dem Cover */
 .sgroup.oneshot .card-label { -webkit-line-clamp: 4; line-clamp: 4; }
+/* „Einzelband“ ist ein Wort: nie trennen, auch in der schmalsten Spalte */
+.sgroup.narrow.oneshot div.group-title { padding: 0; }
+.sgroup.narrow.oneshot div.group-title .name { display: block; white-space: nowrap; overflow: visible; }
 /* Nichts verbunden (nach jedem Neustart): Cover in voller Farbe, der Knopf zum Verbinden groß neben dem Text */
 .library.none-linked .card.offline .cover img { opacity: 1; }
 .ib-row.connect { justify-content: flex-start; flex-wrap: wrap; }

@@ -814,11 +814,32 @@ async function shareOrDownload(file, title, share = true) {
   return 'downloaded';
 }
 
-async function exportBackup() {                           // synchron aus einem Tippen starten (Teilen-Blatt braucht eine Geste)
+/** „Speichern unter“ (Chrome, Edge): der Dialog startet im gemerkten Comic-Ordner.
+ *  Gibt 'folder' zurück, wenn die Datei dort liegt, sonst 'saved'. */
+async function saveAs(file) {
+  const options = { id: 'backup', suggestedName: file.name, types: [{ description: 'Comic-Reader Sicherung', accept: { 'application/json': ['.json'] } }] };
+  if (savedDir) options.startIn = savedDir;
+  const handle = await window.showSaveFilePicker(options);
+  const out = await handle.createWritable();
+  await out.write(file);
+  await out.close();
+  return savedDir && await savedDir.resolve(handle).catch(() => null) ? 'folder' : 'saved';
+}
+
+async function exportBackup() {                           // synchron aus einem Tippen starten (Dialog und Teilen-Blatt brauchen eine Geste)
   const data = currentBackup();
   const file = new File([JSON.stringify(data)], BACKUP_NAME, { type: 'application/json' });
   let how;
-  try { how = await shareOrDownload(file, 'Comic-Reader Sicherung', APPLE); }     // Teilen-Blatt braucht nur das iPad („In Dateien sichern“)
+  try {                                                   // iPad: Teilen-Blatt („In Dateien sichern“); PC: „Speichern unter“; sonst Download
+    how = !APPLE && window.showSaveFilePicker
+      ? await saveAs(file).catch(e => {
+        if (e && e.name === 'AbortError') throw e;
+        dlog(`Speichern unter ging nicht, stattdessen Download: ${(e && e.message) || e}`, 'warn');
+        download(file);
+        return 'downloaded';
+      })
+      : await shareOrDownload(file, 'Comic-Reader Sicherung', APPLE);
+  }
   catch (e) {
     if (e && e.name === 'AbortError') return;             // abgebrochen: nichts merken
     toast('Sichern ging nicht: ' + ((e && e.message) || e), { error: true });
@@ -828,8 +849,8 @@ async function exportBackup() {                           // synchron aus einem 
   localStorage.setItem('cr.backupSeen', String(data.exported));
   localStorage.setItem('cr.lastExport', String(Date.now()));
   dlog(`Sicherung gespeichert: ${data.comics.length} Comics`);
-  toast(how === 'downloaded'
-    ? 'Sicherung liegt im Download-Ordner. Verschiebe sie in den Comic-Ordner: Dann wird sie beim Verbinden automatisch eingelesen.'
+  toast(how === 'folder' ? 'Sicherung im Comic-Ordner gespeichert.'
+    : how === 'downloaded' ? 'Sicherung liegt im Download-Ordner. Verschiebe sie in den Comic-Ordner: Dann wird sie beim Verbinden automatisch eingelesen.'
     : 'Sicherung gespeichert. Lege sie in den Comic-Ordner: Dann wird sie beim Verbinden automatisch eingelesen.');
   render();
 }
@@ -1278,7 +1299,7 @@ function openHelp() {
       part('Sicherung und Daten',
         ['Wo liegt was:', `Fortschritt, Cover und Einstellungen liegen nur im Speicher ${APPLE ? 'von Safari' : 'dieses Browsers'} auf diesem Gerät. Die Comics bleiben ${APPLE ? 'in iCloud' : 'in deinem Ordner'}. Ein anderes Gerät hat eine eigene, leere Bibliothek.`],
         ['Risiko:', (APPLE ? 'Bei knappem Speicher kann iOS Websitedaten löschen.' : 'Löschst du die Websitedaten im Browser, gehen sie verloren.') + ' Dann sind Lesestand und Serien weg, die Comics nicht.'],
-        ['Sicherung speichern:', 'Mehr → „Sicherung speichern“ legt Lesestand, Serien und Einstellungen als kleine Datei ab (ohne Cover und Comics), die du in deiner Cloud sichern kannst. Ein Punkt an „Mehr“ zeigt, dass Neues ungesichert ist; nach zwei Wochen kommt eine Hinweiszeile.'],
+        ['Sicherung speichern:', 'Mehr → „Sicherung speichern“ legt Lesestand, Serien und Einstellungen als kleine Datei ab (ohne Cover und Comics), die du in deiner Cloud sichern kannst.' + (!APPLE && window.showSaveFilePicker ? ' Du wählst, wohin; am besten in den Comic-Ordner.' : '') + ' Ein Punkt an „Mehr“ zeigt, dass Neues ungesichert ist; nach zwei Wochen kommt eine Hinweiszeile.'],
         ['Einspielen:', 'Mehr → „Sicherung einspielen“. Liegt die Datei „comicreader-backup.json“ im Comic-Ordner, wird sie beim Ordner wählen automatisch eingespielt.'],
         ['Vollbild:', APPLE ? 'In Safari Teilen → „Zum Home-Bildschirm“, dann startet die App ohne Safari-Leisten.' : 'Im Browser-Menü „App installieren“ oder „Zum Startbildschirm hinzufügen“, dann startet die App ohne Browser-Leisten.']),
       part('Updates und Probleme',
