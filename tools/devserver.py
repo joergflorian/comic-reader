@@ -104,8 +104,12 @@ class Handler(SimpleHTTPRequestHandler):
         super().end_headers()
 
 
+class Server(ThreadingHTTPServer):
+    request_queue_size = 128      # Vorgabe ist 5: beim Laden vieler Module wies der Server sonst Verbindungen ab
+
+
 if __name__ == '__main__':
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8080
-    server = ThreadingHTTPServer(('0.0.0.0', port), partial(Handler, directory=ROOT))
+    server = Server(('0.0.0.0', port), partial(Handler, directory=ROOT))
     print(f'Server auf http://0.0.0.0:{port}  (Log: {LOG_FILE})', flush=True)
     server.serve_forever()

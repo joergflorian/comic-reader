@@ -1,10 +1,13 @@
 {
   "name": "comicreader",
-  "version": "1.0.40-rc",
+  "version": "1.0.41-rc",
   "description": "Comic Reader als Web-App (PWA) für das iPad; Werkzeuge zum Umpacken von CBR in CBZ",
   "private": true,
   "scripts": {
-    "serve": "python tools/devserver.py 8080"
+    "serve": "python tools/devserver.py 8080",
+    "test": "npm run test:unit && npm run test:e2e",
+    "test:unit": "node --test \"tests/unit/*.test.mjs\"",
+    "test:e2e": "playwright test"
   },
   "keywords": [],
   "author": "",
@@ -16,5 +19,8 @@
     "node-unrar-js": "^2.0.2",
     "pdfjs-dist": "^6.5.438",
     "yazl": "^3.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1"
   }
 }

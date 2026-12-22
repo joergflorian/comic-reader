@@ -9,13 +9,14 @@ const FIELDS = ['key', 'name', 'size', 'title', 'format', 'pages', 'chapters', '
   'series', 'seriesManual', 'number', 'manga', 'metaChecked', 'folder'];
 const FILL = ['series', 'seriesManual', 'number', 'manga', 'folder'];           // nur ergänzen, wenn lokal leer
 
+// Nach key sortiert: sonst hinge der Fingerabdruck davon ab, ob die Liste gerade eingelesen oder aus der DB geladen wurde.
 export function buildBackup(comics, prefs, now = Date.now()) {
   return {
     app: 'comic-reader',
     version: 1,
     exported: now,
     prefs,
-    comics: comics.map(c => Object.fromEntries(FIELDS.filter(f => c[f] !== undefined && c[f] !== null).map(f => [f, c[f]]))),
+    comics: [...comics].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)).map(c => Object.fromEntries(FIELDS.filter(f => c[f] !== undefined && c[f] !== null).map(f => [f, c[f]]))),
   };
 }
 

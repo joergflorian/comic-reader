@@ -165,16 +165,41 @@ async function migrateCovers() {
 }
 
 // ---------------------------------------------------------------- Dialoge (Tablet: Fenster in der Mitte, Handy: von unten)
+// Solange ein Fenster oder Menü offen ist, ist der Hintergrund gesperrt (inert: auch für VoiceOver und Tab).
+// Der Fokus geht ins Fenster und beim Schließen zurück zum Auslöser.
+let opener = null;
+function setModal(box) {
+  const from = document.activeElement;
+  for (const id of ['#library', '#selbar']) $(id).inert = !!box;
+  if (box) {
+    if (!opener && from !== document.body) opener = from;
+    box.setAttribute('tabindex', '-1');
+    box.focus({ preventScroll: true });
+  } else if (opener) {
+    if (opener.isConnected) opener.focus({ preventScroll: true });
+    opener = null;
+  }
+}
+
 const TALL_SHEETS = new Set(['Hilfe', 'Protokoll', 'Gruppen aufräumen']);   // nutzen fast die ganze Höhe
 function openSheet(title, ...nodes) {
   const sh = $('#libSheet');
   sh.classList.toggle('tall', TALL_SHEETS.has(title));
-  sh.querySelector('.sheet-body').replaceChildren(
+  const body = sh.querySelector('.sheet-body');
+  body.replaceChildren(
     el('div', { class: 'sheet-head' }, el('h2', {}, title), el('button', { class: 'btn', type: 'button', onclick: closeSheet }, 'Fertig')),
     ...nodes.filter(Boolean));
+  body.setAttribute('role', 'dialog');
+  body.setAttribute('aria-modal', 'true');
+  body.setAttribute('aria-label', title);
   sh.hidden = false;
+  setModal(body);
 }
-function closeSheet() { $('#libSheet').hidden = true; }
+function closeSheet() {
+  if ($('#libSheet').hidden) return;
+  $('#libSheet').hidden = true;
+  setModal(null);
+}
 $('#libSheet').addEventListener('click', e => { if (e.target === e.currentTarget) closeSheet(); });
 addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#libSheet').hidden) closeSheet(); });
 
@@ -277,15 +302,18 @@ function readingList() {
   return inProgress().filter(c => { const k = groupKey(seriesName(c)); if (seen.has(k)) return false; seen.add(k); return true; });
 }
 
+// Gelesene ausblenden (nicht bei der Suche und nicht im Filter "Gelesen", sonst fände man sie nicht mehr)
+const hidingRead = () => state.readMode === 'hide' && state.filter !== 'read' && !state.query.trim();
+
 function render() {
   rebuildSeries();
   $('#library').style.setProperty('--card-min', (SIZES[state.size] || 150) + 'px');
   $('#library').dataset.size = state.size;
   $('#library').classList.toggle('selecting', state.select);
+  if (state.filter === 'new' && !comics.some(FILTERS.find(f => f[0] === 'new')[2])) { state.filter = 'all'; localStorage.setItem('cr.filter', 'all'); }   // muss vor dem Aufbau der Liste passieren
   const grid = $('#grid');
   const full = visibleComics();
-  // Gelesene ausblenden (nicht bei der Suche und nicht im Filter "Gelesen", sonst fände man sie nicht mehr)
-  const hide = state.readMode === 'hide' && state.filter !== 'read' && !state.query.trim();
+  const hide = hidingRead();
   const list = hide ? full.filter(c => !isRead(c)) : full;
   const hiddenN = full.length - list.length;
   const showAll = el('button', { class: 'btn', type: 'button', onclick: () => setReadMode('dim') }, 'Einblenden');
@@ -318,7 +346,6 @@ function renderFilters() {
   const box = $('#filters');
   box.hidden = !comics.length;
   const newN = comics.filter(FILTERS.find(f => f[0] === 'new')[2]).length;
-  if (!newN && state.filter === 'new') { state.filter = 'all'; localStorage.setItem('cr.filter', 'all'); }
   box.replaceChildren(...FILTERS.filter(([key]) => key !== 'new' || newN).map(([key, label, fn]) =>
     el('button', {
       class: 'seg-btn', type: 'button', 'aria-pressed': String(state.filter === key),
@@ -620,15 +647,15 @@ function renderShelf() {
 let lpopAnchor = null;
 function closeLpop() {
   const back = $('.lpop-back');
-  if (back) back.remove();
   if (lpopAnchor) lpopAnchor.setAttribute('aria-expanded', 'false');
   lpopAnchor = null;
+  if (back) { back.remove(); setModal(null); }
 }
 function openLpop(anchor, cls, nodes) {
   const old = $('.lpop');
   if (old && lpopAnchor === anchor) { old.replaceChildren(...nodes.filter(Boolean)); return; }   // Inhalt tauschen, Position bleibt
   closeLpop();
-  const pop = el('div', { class: 'lpop ' + cls, role: 'dialog' }, ...nodes.filter(Boolean));
+  const pop = el('div', { class: 'lpop ' + cls, role: 'dialog', 'aria-modal': 'true', 'aria-label': anchor.getAttribute('aria-label') || anchor.title }, ...nodes.filter(Boolean));
   const back = el('div', { class: 'lpop-back', onclick: e => { if (e.target === back) closeLpop(); } }, pop);
   document.body.append(back);
   anchor.setAttribute('aria-expanded', 'true');
@@ -638,6 +665,7 @@ function openLpop(anchor, cls, nodes) {
   pop.style.top = (r.bottom + 8) + 'px';
   pop.style.left = Math.max(12, Math.min(r.right - w, innerWidth - w - 12)) + 'px';
   pop.style.maxHeight = Math.max(200, innerHeight - r.bottom - 24) + 'px';
+  setModal(pop);
 }
 addEventListener('keydown', e => { if (e.key === 'Escape' && lpopAnchor) closeLpop(); });
 
@@ -707,8 +735,10 @@ function fillStrip() {
     }
     kids.push(wrap);
   }
+  const hadFocus = strip.contains(document.activeElement);
   strip.replaceChildren(...kids);
   if (flyFor) placeFly(...flyFor);
+  if (hadFocus) (flyFor ? flyFor[0] : strip).focus({ preventScroll: true });   // Neuaufbau darf den Fokus nicht verlieren
 }
 
 // Untermenü auf Höhe des Knopfs, aber vollständig im Bild; der Pfeil zeigt auf den Knopf
@@ -733,6 +763,7 @@ function openViewPop(anchor = $('#viewBtn')) {
   // Schmaler Bildschirm: am rechten Rand ausrichten, damit das Untermenü (bis 300 px) links noch Platz hat
   strip.style.right = (innerWidth < 600 ? 10 : Math.max(12, innerWidth - r.right)) + 'px';
   fillStrip();
+  setModal(strip);
 }
 
 function openGearPop(anchor = $('#settingsBtn')) {
@@ -849,7 +880,9 @@ function openHelp() {
 }
 const saveCollapsed = () => localStorage.setItem('cr.collapsed', JSON.stringify([...collapsed]));
 function groupKeys() {
-  return isGrouped() ? [...groupComics(visibleComics(), state.group).map(([n]) => state.group + ':' + n)] : [];
+  if (!isGrouped()) return [];
+  const hide = hidingRead();                             // komplett ausgeblendete Gruppen stehen nicht in der Liste
+  return groupComics(visibleComics(), state.group).filter(([, items]) => !hide || items.some(c => !isRead(c))).map(([n]) => state.group + ':' + n);
 }
 
 // ---------------------------------------------------------------- Serie zuweisen, Gruppen aufräumen
@@ -966,7 +999,7 @@ function clearProblem(name) {
 function openProblems() {
   const list = getProblems();
   openSheet('Nicht lesbare Dateien',
-    el('p', { class: 'muted small' }, 'Diese Dateien konnten nicht gelesen oder wurden übersprungen. Liegt eine Datei nur in iCloud: in der Dateien-App den Ordner lange drücken → „Jetzt laden“, dann den Ordner erneut verbinden. Solide oder verschlüsselte RAR-Archive lassen sich mit dem PC-Skript tools/cbr2cbz.mjs verlustfrei in CBZ umpacken.'),
+    el('p', { class: 'muted small' }, 'Diese Dateien konnten nicht gelesen werden oder wurden übersprungen. Liegt eine Datei nur in iCloud: in der Dateien-App den Ordner lange drücken → „Jetzt laden“, dann den Ordner erneut verbinden. Solide oder verschlüsselte RAR-Archive lassen sich mit dem PC-Skript tools/cbr2cbz.mjs verlustfrei in CBZ umpacken.'),
     el('div', { class: 'chapters' }, ...list.map(p => el('div', { class: 'problem' },
       el('strong', {}, p.name), el('span', { class: 'muted small' }, `${(p.size / 1048576).toFixed(0)} MB · ${p.reason}`)))),
     el('button', { class: 'btn', type: 'button', onclick: () => { setProblems([]); closeSheet(); } }, 'Liste leeren'));
@@ -1187,8 +1220,8 @@ async function handleFiles(files) {
   showProgress(null);
   render();
   if (fresh.length) dlog(`Import fertig: ${fresh.length} neu, ${errors.length} Fehler`);
-  if (errors.length) toast(`${comicsN(errors.length)} nicht lesbar${skipped.length ? `, ${skipped.length} übersprungen` : ''} (Details unter „Ansicht“). ${errors[0]}`, { error: true });
-  else if (skipped.length) toast(`${comicsN(skipped.length)} übersprungen (noch nicht aus iCloud geladen). Beim nächsten Verbinden wird erneut versucht. Details unter „Ansicht“.`, { error: true });
+  if (errors.length) toast(`${comicsN(errors.length)} nicht lesbar${skipped.length ? `, ${skipped.length} übersprungen` : ''} (Details unter „Mehr“). ${errors[0]}`, { error: true });
+  else if (skipped.length) toast(`${comicsN(skipped.length)} übersprungen (noch nicht aus iCloud geladen). Beim nächsten Verbinden wird erneut versucht. Details unter „Mehr“.`, { error: true });
   else if (list.length > 1 || renamed) toast(`${comicsN(list.length)} verbunden${fresh.length ? `, ${fresh.length} neu indexiert` : ''}${renamed ? `, ${renamed} umbenannte erkannt (Lesestand bleibt)` : ''}.${restored ? ' ' + restoredText(restored) : ''}`);
   const wanted = pendingKey && comics.find(c => c.key === pendingKey);
   if (wanted && handles.has(wanted.key)) { pendingKey = resumeKey = null; return startReading(wanted); }
@@ -1266,18 +1299,20 @@ function nextComic(rec) {
 /** Vom Reader aus direkt zum nächsten Band wechseln (ohne Umweg über die Bibliothek). */
 async function continueWith(rec) {
   if (!handles.has(rec.key)) return;
+  const ticket = ++openTicket, old = reader.comic;
   toast('Öffne …', { sticky: true });
   let comic;
   try {
     comic = await openComic(handles.get(rec.key), { index: rec.index });
   } catch (e) {
+    if (ticket !== openTicket) return;
     hideToast();
     toast(`${rec.title}: ${(e && e.message) || e}`, { error: true });
     return;
   }
+  if (ticket !== openTicket) { comic.close().catch(() => {}); return; }       // inzwischen zurückgegangen oder etwas anderes geöffnet
   hideToast();
   flushProgress();
-  const old = reader.comic;
   active = rec;
   if (comic.index && !rec.index) { rec.index = comic.index; putComic(rec).catch(dbFail); }
   await reader.open(comic, { title: rec.title, startPage: rec.page >= rec.pages - 1 ? 0 : rec.page, prefs: prefsFor(rec) });
@@ -1303,16 +1338,20 @@ function openFromLibrary(key) {
   startReading(rec);
 }
 
-let opening = false;
+// Jeder neue Öffnen-Versuch (und das Schließen des Readers) macht ältere ungültig: bleibt ein Comic beim Laden hängen
+// (iCloud), kann man einfach ein anderes antippen.
+let openTicket = 0, openingKey = null, slowOpen = null;
 async function startReading(rec) {
-  if (opening || !$('#reader').hidden) return;                 // zweites Tippen während des Öffnens (iCloud) ignorieren
-  opening = true;
-  try { await openForReading(rec); } finally { opening = false; }
+  if (openingKey === rec.key || !$('#reader').hidden) return;  // zweites Tippen auf dasselbe Comic während des Öffnens ignorieren
+  const ticket = ++openTicket;
+  openingKey = rec.key;
+  try { await openForReading(rec, ticket); } finally { if (ticket === openTicket) openingKey = null; }
 }
 
-async function openForReading(rec) {
+async function openForReading(rec, ticket) {
   toast('Öffne …', { sticky: true });
-  const slowOpen = setTimeout(() => toast('Öffne … Dateien aus iCloud werden dabei erst geladen und brauchen etwas länger.', { sticky: true }), 3000);
+  clearTimeout(slowOpen);
+  slowOpen = setTimeout(() => toast('Öffne … Dateien aus iCloud werden dabei erst geladen und brauchen etwas länger.', { sticky: true }), 3000);
   let comic;
   try {
     const t0 = now();
@@ -1320,11 +1359,13 @@ async function openForReading(rec) {
     dlog(`Öffnen: ${rec.name} (${comic.format}, ${comic.pageCount} Seiten) in ${ms(t0)}`);
     if (comic.index && !rec.index) { rec.index = comic.index; putComic(rec).catch(dbFail); }
   } catch (e) {
+    if (ticket !== openTicket) return;
     clearTimeout(slowOpen);
     hideToast();
     toast(`${rec.title}: ${(e && e.message) || e}`, { error: true });
     return;
   }
+  if (ticket !== openTicket) { comic.close().catch(() => {}); return; }
   clearTimeout(slowOpen);
   hideToast();
   active = rec;
@@ -1350,6 +1391,8 @@ function flushProgress() {
 }
 
 function afterClose() {
+  openTicket++; openingKey = null;                    // ein noch laufender Wechsel zum nächsten Band ist damit hinfällig
+  hideToast();
   dispatchEvent(new Event('cr-reader-closed'));
   flushProgress();
   active = null;

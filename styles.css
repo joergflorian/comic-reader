@@ -20,7 +20,7 @@
   color-scheme: light;
   --bg: #f2f2f4; --surface: #ffffff; --surface-2: #e6e7eb; --line: #d3d5db;
   --text: #1c1e23; --muted: #5d6470; --accent: #d08a00; --accent-ink: #1b1403; --danger: #c0392b;
-  --version: #8b909a;
+  --version: #636974;
 }
 :root[data-theme=light] .lib-top, :root[data-theme=light] .reader, :root[data-theme=light] .selbar {
   color-scheme: dark;
@@ -50,6 +50,8 @@ button, select, input { font: inherit; color: inherit; }
 }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+[tabindex="-1"]:focus { outline: none; }                 /* Fenster bekommen den Fokus für VoiceOver und Tastatur, ohne Rahmen */
+.sr-btn:focus-visible { width: auto; height: 44px; clip: auto; overflow: visible; z-index: 10; left: 8px; top: 50%; padding: 0 16px; border-radius: 10px; border: 1px solid var(--accent); background: var(--surface-2); color: var(--text); }
 
 /* ---------- Bibliothek ---------- */
 .library { min-height: 100%; padding: 0 calc(16px + var(--safe-r)) calc(24px + var(--safe-b)) calc(16px + var(--safe-l)); }
@@ -64,7 +66,7 @@ button, select, input { font: inherit; color: inherit; }
 .infobar:not([hidden]) + .lib-head { padding-top: 6px; }
 .lib-head h1 { font-size: 22px; margin-right: 4px; }
 .lib-head .filters { margin: 0 auto 0 0; flex: 0 1 auto; }
-.filters .seg-btn { min-height: 36px; padding: 0 12px; font-size: 14px; white-space: nowrap; }
+.filters .seg-btn { min-height: 44px; padding: 0 12px; font-size: 14px; white-space: nowrap; }
 .filters .n { color: inherit; opacity: .65; font-size: 12px; margin-left: 2px; }
 
 /* Infoleiste: eine Zeile, nur solange nicht alles verbunden ist */
@@ -80,7 +82,8 @@ button, select, input { font: inherit; color: inherit; }
 .infobar[hidden] { display: none; }
 .infobar .icon { width: 18px; height: 18px; color: var(--accent); }
 .infobar .txt { flex: 1; min-width: 0; }
-.btn.small { min-height: 32px; padding: 0 12px; font-size: 13px; border-color: var(--accent); color: var(--accent); background: none; white-space: nowrap; }
+.btn.small { position: relative; min-height: 32px; padding: 0 12px; font-size: 13px; border-color: var(--accent); color: var(--accent); background: none; white-space: nowrap; }
+.infobar .btn.small::after, .shelf-all::after { content: ''; position: absolute; top: -7px; bottom: -7px; left: 0; right: 0; }   /* Trefferfläche 44 px, Aussehen bleibt */
 
 .lib-search { position: relative; width: min(220px, 100%); flex: 0 1 220px; }
 #search {
@@ -118,7 +121,7 @@ button, select, input { font: inherit; color: inherit; }
 .shelf { margin: 2px 0 6px; }
 .shelf-head { display: flex; align-items: baseline; justify-content: space-between; margin: 8px 0 6px; }
 .shelf-title { font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 0; }
-.shelf-all { min-height: 32px; padding: 0 4px; background: none; border: 0; color: var(--accent); font: inherit; font-size: 14px; cursor: pointer; }
+.shelf-all { position: relative; min-height: 32px; padding: 0 4px; background: none; border: 0; color: var(--accent); font: inherit; font-size: 14px; cursor: pointer; }
 .shelf-row { display: flex; gap: 12px; align-items: stretch; overflow-x: auto; padding-bottom: 6px; scrollbar-width: none; }
 .shelf-row::-webkit-scrollbar { display: none; }
 .shelf-main {
@@ -333,7 +336,7 @@ html.reading, html.reading body { background: #000; }
   margin: 0 -16px; padding: 0 16px; background: var(--bg); border-bottom: 1px solid var(--line);
 }
 .group-action {
-  flex: none; display: grid; place-items: center; width: 44px; height: 38px; padding: 0; background: none; border: 0; color: var(--muted);
+  flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; background: none; border: 0; color: var(--muted);
   font: inherit; font-size: 14px; cursor: pointer; border-radius: 8px;
 }
 .group-action .icon { width: 20px; height: 20px; }
@@ -341,7 +344,7 @@ html.reading, html.reading body { background: #000; }
 .group-title {
   flex: 1 1 auto; display: flex; align-items: center; gap: 8px; min-width: 0;
   padding: 2px 2px; background: none; border: 0;
-  color: inherit; font: inherit; font-size: 15px; font-weight: 600; text-align: left; min-height: 38px; cursor: pointer;
+  color: inherit; font: inherit; font-size: 15px; font-weight: 600; text-align: left; min-height: 44px; cursor: pointer;
 }
 .group-title .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .group-title .count { flex: none; color: var(--muted); font-weight: 400; font-size: 14px; }
@@ -357,7 +360,7 @@ html.reading, html.reading body { background: #000; }
 .progress-head .btn.small { min-height: 44px; padding: 0 16px; font-size: 14px; }
 .progress-bar progress { width: 100%; height: 8px; accent-color: var(--accent, #f2b53d); }
 
-.version { margin: 20px 0 8px; text-align: center; color: var(--version, #6f737d); font-size: 12px; }
+.version { margin: 20px 0 8px; text-align: center; color: var(--version, #868b96); font-size: 12px; }
 
 /* Dialoge der Bibliothek: Handy von unten, Tablet als Fenster in der Mitte */
 .lib-sheet { position: fixed; z-index: 40; }
@@ -508,7 +511,7 @@ html.reading, html.reading body { background: #000; }
 .tile.fit:active { background: var(--surface-2); }
 .t-seg { display: flex; gap: 2px; margin-top: 2px; }
 .t-seg button {
-  flex: 1; min-height: 34px; padding: 0 6px; border: 0; border-radius: 7px; background: var(--surface);
+  flex: 1; min-height: 44px; padding: 0 6px; border: 0; border-radius: 7px; background: var(--surface);
   font-size: 13px; color: var(--text); cursor: pointer; white-space: nowrap;
 }
 .t-seg button[aria-pressed=true] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
@@ -543,7 +546,7 @@ html.reading, html.reading body { background: #000; }
 /* Kartentext (Raster) und Listenansicht */
 .card-text { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .card-extra { display: none; }
-.tool.slim { width: 36px; height: 36px; border: 0; background: none; }
+.tool.slim { width: 44px; height: 44px; border: 0; background: none; }
 .infobar .tool.slim .icon { color: var(--muted); }
 .list { display: grid; grid-template-columns: 1fr; column-gap: 28px; padding: 4px 0; }
 @media (min-width: 900px) { .list { grid-template-columns: 1fr 1fr; } }

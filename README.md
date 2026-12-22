@@ -64,3 +64,7 @@ node tools/cbr2cbz.mjs <ordner>    # solide/verschlüsselte RAR am PC in CBZ ump
 ## Lizenz
 
 MIT, siehe [LICENSE](LICENSE). Die Bibliotheken in `vendor/` (zip.js, libarchive.js, pdf.js, Lucide-Symbole) behalten ihre eigenen Lizenzen, siehe `vendor/licenses/`. Die App enthält und verteilt keine Comics.
+
+## Tests
+
+`npm test` prüft die Logik (Node) und die App in WebKit als iPad und iPhone (Playwright). Beim ersten Mal: `npm install`, dann `npx playwright install webkit`. Was getestet wird und was nur am Gerät geht, steht in [docs/Testplan.md](docs/Testplan.md).

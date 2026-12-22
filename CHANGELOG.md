@@ -1,5 +1,14 @@
 # Änderungen
 
+## 1.0.41 RC (2026-12-22)
+
+- Öffnen: Wer beim Laden des nächsten Bandes zurückgeht, bleibt in der Bibliothek. Lädt ein Comic nicht fertig (iCloud), kann man einfach ein anderes antippen
+- PDF: Ein Lesefehler wird gemeldet statt endlos zu warten, die App versucht den Ausschnitt weiter zu laden
+- Bibliothek: Filter „Neu“ zeigt am Ende wieder alle Comics; der Einklappen-Knopf zählt ausgeblendete Gruppen nicht mehr mit; „Gruppen aufräumen“ schlägt vollständige Namen vor; „Sicherung nicht aktuell“ erscheint nicht mehr ohne Änderung; Meldungen nennen „Mehr“ statt „Ansicht“
+- CBR: verschlüsselte Dateien in RAR5 werden erkannt und erklärt
+- Bedienbarkeit: Tippflächen mindestens 44 px; Blättern und Seitennamen für VoiceOver; Dialoge und Menüs bekommen den Fokus und sperren den Hintergrund; lesbarerer Versionstext
+- Entwicklung: automatische Tests (`npm test`), Testplan in docs/Testplan.md; Testserver weist keine Verbindungen mehr ab
+
 ## 1.0.40 RC (2026-12-18)
 
 - Einlesen eines Ordners mit Dateien, die nur in iCloud liegen: Dauert eine Datei länger als 4 Sekunden, steht in der Fortschrittsleiste „Wird aus iCloud geladen … 0:12 (1,3 GB): Name“ mit laufender Zeit, dazu der Knopf „Überspringen“. Übersprungene Dateien stehen unter „Nicht lesbare Dateien“ und werden beim nächsten Verbinden erneut versucht

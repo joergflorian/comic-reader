@@ -106,6 +106,8 @@ export class Reader {
   buildDom() {
     const r = this.root;
     r.classList.add('reader');
+    r.setAttribute('role', 'region');
+    r.setAttribute('aria-label', 'Reader');
     this.stage = el('div', { class: 'stage' });
     this.content = el('div', { class: 'content' });
     this.stage.append(this.content);
@@ -165,6 +167,11 @@ export class Reader {
     this.sheet = el('div', { class: 'sheet pop-backdrop', hidden: '', onclick: e => { if (e.target === this.sheet) this.toggleSheet(false); } });
     this.sheetBody = el('div', { class: 'sheet-body pop', role: 'listbox', 'aria-label': 'Kapitel' });
     this.sheet.append(this.sheetBody);
+
+    // Ohne Gesten blättern (VoiceOver, Schaltersteuerung): unsichtbare Knöpfe und eine Ansage der Seite
+    this.status = el('div', { class: 'sr', role: 'status' });
+    const srBtn = (label, fn) => el('button', { class: 'sr sr-btn', type: 'button', onclick: fn }, label);
+    r.append(this.status, srBtn('Vorherige Seite', () => this.prev()), srBtn('Nächste Seite', () => this.next()));
 
     r.append(this.stage, this.spinner, this.message, this.scrub, this.nextTab, this.back, this.upd, this.topBar, this.bottomBar, this.sheet, this.help);
   }
@@ -240,6 +247,8 @@ export class Reader {
         item('list', 'Kapitel: Liste zum Springen')),
       el('button', { class: 'btn primary', type: 'button' }, 'Verstanden'));
     this.help.hidden = false;
+    this.help.setAttribute('tabindex', '-1');
+    this.help.focus({ preventScroll: true });
     this.setBars(false);
     clearTimeout(this.barTimer);
   }
@@ -479,6 +488,7 @@ export class Reader {
     this.content.replaceChildren();
     for (const k of order) {
       const im = imgs[k], c = crops[k];
+      im.alt = `Seite ${this.current.pages[k] + 1} von ${this.comic.pageCount}`;
       const bw = widths[k] * (1 - c.l - c.r);
       boxH = H * (1 - c.t - c.b);
       im.style.cssText = `left:${-c.l * widths[k]}px;top:${-c.t * H}px;width:${widths[k]}px;height:${H}px`;
@@ -593,6 +603,7 @@ export class Reader {
     const last = this.page + this.current.pages.length;
     this.slider.value = String(first);
     this.posEl.textContent = first === last ? `${first} / ${n}` : `${first}–${last} / ${n}`;
+    this.status.textContent = `Seite ${first === last ? first : `${first} und ${last}`} von ${n}`;
     this.refreshChapter();
   }
 

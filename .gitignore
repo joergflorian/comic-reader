@@ -11,3 +11,7 @@ logs/
 *.zip
 *.rar
 *.pdf
+
+# Ergebnisse der Browser-Tests
+test-results/
+playwright-report/

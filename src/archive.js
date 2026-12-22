@@ -239,9 +239,21 @@ async function openPdf(file) {
   const pdfjs = await import('../vendor/pdf.min.mjs');
   pdfjs.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 
+  // Ein Lesefehler (iCloud-Datei offline) wird an die Wartenden gemeldet. pdf.js fragt den Ausschnitt nicht erneut an,
+  // deshalb holt ihn die App selbst weiter, bis er da ist oder das Dokument geschlossen wird.
+  const waiting = new Set();
+  let closed = false;
+  const guard = promise => new Promise((resolve, reject) => {
+    waiting.add(reject);
+    promise.then(resolve, reject).finally(() => waiting.delete(reject));
+  });
   class BlobRangeTransport extends pdfjs.PDFDataRangeTransport {
-    requestDataRange(begin, end) {
-      file.slice(begin, end).arrayBuffer().then(buf => this.onDataRange(begin, new Uint8Array(buf)));
+    requestDataRange(begin, end, delay = 1000) {
+      file.slice(begin, end).arrayBuffer().then(buf => this.onDataRange(begin, new Uint8Array(buf)), e => {
+        dlog(`PDF: Ausschnitt nicht lesbar: ${(e && e.message) || e}`, 'warn');
+        for (const reject of waiting) reject(e);
+        if (!closed) setTimeout(() => { if (!closed) this.requestDataRange(begin, end, Math.min(delay * 2, 15000)); }, delay);
+      });
     }
   }
   const first = new Uint8Array(await file.slice(0, 65536).arrayBuffer());
@@ -249,11 +261,13 @@ async function openPdf(file) {
     range: new BlobRangeTransport(file.size, first),
     disableAutoFetch: true, disableStream: true, rangeChunkSize: 1 << 20,
   });
-  const doc = await task.promise;
+  let doc;
+  try { doc = await guard(task.promise); }
+  catch (e) { closed = true; task.destroy().catch(() => {}); throw e; }
   const gate = limiter(1);
   return {
     format: 'pdf', title: null, readMeta: async () => null, pageCount: doc.numPages, chapters: [],
-    getPage: i => gate(async () => {
+    getPage: i => gate(() => guard((async () => {
       const page = await doc.getPage(i + 1);
       const base = page.getViewport({ scale: 1 });
       let scale = Math.min(4, Math.max(0.5, 2000 / Math.max(base.width, 1)));        // ca. 2000 px Breite
@@ -271,7 +285,7 @@ async function openPdf(file) {
         page.cleanup();
         canvas.width = canvas.height = 0;
       }
-    }),
-    close: () => task.destroy(),
+    })())),
+    close: () => { closed = true; return task.destroy(); },
   };
 }

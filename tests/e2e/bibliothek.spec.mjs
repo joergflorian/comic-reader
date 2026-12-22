@@ -1,0 +1,89 @@
+import { test, expect, library, card, openComic, showBars, pickFiles, comicFile } from './app.mjs';
+
+test('Einlesen: Serien werden gruppiert, Lesestand überlebt das Neuladen', async ({ page }) => {
+  await library(page);
+  await expect(page.locator('.group-title')).toContainText(['Alpha', 'Einzelbände']);
+  await openComic(page, 'Beta');
+  await showBars(page);
+  await page.getByRole('slider', { name: 'Seite' }).fill('4');
+  await expect(page.locator('.pos')).toContainText('4');
+  await page.getByRole('button', { name: 'Zurück zur Bibliothek' }).click();
+  await expect(card(page, 'Beta').locator('.card-meta')).toContainText('Seite 4 von 8');
+  await page.reload();
+  await expect(card(page, 'Beta').locator('.card-meta')).toContainText('Seite 4 von 8');
+  await expect(page.locator('#infobar')).toContainText('Ordner nicht verbunden');
+});
+
+test('Einlesen: defekte Datei steht in der Liste, die Meldung nennt „Mehr“', async ({ page }) => {
+  await pickFiles(page, [await comicFile('Gut.cbz'), { name: 'Kaputt.cbz', mimeType: 'application/zip', buffer: Buffer.from('kein Archiv, nur Text') }]);
+  await expect(page.locator('#toast')).toContainText('1 Comic nicht lesbar');
+  await expect(page.locator('#toast')).toContainText('unter „Mehr“');
+  await page.getByRole('button', { name: 'Mehr', exact: true }).click();
+  await page.getByRole('menuitem', { name: /Nicht lesbare Dateien/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Nicht lesbare Dateien' })).toContainText('Kaputt.cbz');
+});
+
+test('Einlesen: hängende Datei zeigt den iCloud-Hinweis und lässt sich überspringen', async ({ page }) => {
+  await page.evaluate(() => {
+    const read = Blob.prototype.arrayBuffer;
+    Blob.prototype.arrayBuffer = function () { return this.size === 8 && window.__hang ? (window.__hang = false, new Promise(() => {})) : read.call(this); };
+    window.__hang = true;                     // genau das erste Lesen des Dateikopfs bleibt stehen
+  });
+  await page.locator('#picker').setInputFiles([await comicFile('Haengt.cbz'), await comicFile('Geht.cbz', { pages: 7 })]);
+  await expect(page.locator('.progress-text')).toContainText('Wird aus iCloud geladen', { timeout: 10000 });
+  await page.getByRole('button', { name: 'Überspringen' }).click();
+  await expect(card(page, 'Geht')).toBeVisible();
+  await expect(page.locator('#toast')).toContainText('übersprungen');
+  await expect(page.locator('.card')).toHaveCount(1);
+});
+
+test('Filter „Neu“: nach dem letzten neuen Comic ist die Liste nicht leer', async ({ page }) => {
+  await library(page);
+  await pickFiles(page, [await comicFile('Neu.cbz', { pages: 9 }), await comicFile('Alpha 01.cbz', { pages: 6 })]);
+  await page.locator('#filters').getByRole('button', { name: /^Neu/ }).click();
+  await expect(page.locator('.card')).toHaveCount(1);
+  await openComic(page, 'Neu');
+  await showBars(page);
+  await page.getByRole('button', { name: 'Zurück zur Bibliothek' }).click();
+  await expect(page.locator('#filters').getByRole('button', { name: /^Alle/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.card')).toHaveCount(4);
+});
+
+test('Gruppen: der Einklappen-Knopf zählt ausgeblendete Gruppen nicht mit', async ({ page }) => {
+  await library(page, ['Alpha 01.cbz', 'Alpha 02.cbz', 'Beta 01.cbz', 'Beta 02.cbz']);
+  await page.getByRole('button', { name: '2 Comics in „Beta“ als gelesen markieren' }).click({ trial: true });
+  page.once('dialog', d => d.accept());
+  await page.getByRole('button', { name: '2 Comics in „Beta“ als gelesen markieren' }).click();
+  await page.locator('#viewBtn').click();
+  await page.getByRole('button', { name: /^Gelesene Comics/ }).click();
+  await page.getByRole('button', { name: 'Ausblenden', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await page.locator('.group-title', { hasText: 'Alpha' }).click();
+  await expect(page.locator('#foldBtn')).toHaveAttribute('aria-label', 'Alle Gruppen ausklappen');
+});
+
+test('Darstellung: Listenansicht und Erscheinungsbild bleiben gespeichert', async ({ page }) => {
+  await library(page);
+  await page.locator('#viewBtn').click();
+  await page.getByRole('button', { name: /^Ansicht/ }).click();
+  await page.getByRole('button', { name: 'Liste', exact: true }).click();
+  await page.getByRole('button', { name: /^Erscheinungsbild/ }).click();
+  await page.getByRole('button', { name: 'Hell', exact: true }).click();
+  await page.reload();
+  await expect(page.locator('.list').first()).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+});
+
+test('Sicherung: nach dem Neuladen gilt sie nicht fälschlich als veraltet', async ({ page }) => {
+  await library(page, ['Zeta.cbz', 'Alpha.cbz']);
+  await openComic(page, 'Zeta');
+  await showBars(page);
+  await page.getByRole('button', { name: 'Zurück zur Bibliothek' }).click();
+  await page.evaluate(() => { navigator.share = undefined; navigator.canShare = undefined; });
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Sichern', exact: true }).click();
+  await download;
+  await page.reload();
+  await expect(page.locator('.card')).toHaveCount(2);
+  await expect(page.locator('#settingsBtn')).not.toHaveClass(/dot/);
+});

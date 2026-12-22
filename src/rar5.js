@@ -34,6 +34,17 @@ function readVint(buf, pos) {
   throw new UnsupportedRarError('Ungültiger Vint im RAR-Header');
 }
 
+/** Sucht im Extra-Bereich eines Kopfes (Einträge aus Länge, Typ, Daten) nach einem Eintrag dieses Typs. */
+function hasRecord(buf, pos, end, wanted) {
+  while (pos < end) {
+    const [size, start] = readVint(buf, pos);
+    if (!size) break;
+    if (readVint(buf, start)[0] === wanted) return true;
+    pos = start + size;
+  }
+  return false;
+}
+
 async function readBytes(blob, start, length) {
   return new Uint8Array(await blob.slice(start, Math.min(start + length, blob.size)).arrayBuffer());
 }
@@ -63,10 +74,10 @@ export async function scanRar5(blob) {
     if (hdr.length < headerEnd) throw new UnsupportedRarError('Abgeschnittener RAR-Header');
 
     let p = afterSize;
-    let type, flags, dataSize = 0;
+    let type, flags, extraSize = 0, dataSize = 0;
     [type, p] = readVint(hdr, p);
     [flags, p] = readVint(hdr, p);
-    if (flags & 0x1) [, p] = readVint(hdr, p);                  // Extra-Bereich (Größe wird nicht gebraucht)
+    if (flags & 0x1) [extraSize, p] = readVint(hdr, p);         // Extra-Bereich am Ende des Kopfes
     if (flags & 0x2) [dataSize, p] = readVint(hdr, p);
 
     if (type === T_ENCRYPT) throw new UnsupportedRarError('Verschlüsseltes Archiv');
@@ -89,6 +100,7 @@ export async function scanRar5(blob) {
       [nameLen, p] = readVint(hdr, p);
       const name = new TextDecoder().decode(hdr.subarray(p, p + nameLen));
       if (!(fileFlags & 0x1)) {                                 // keine Verzeichnisse
+        if (hasRecord(hdr, headerEnd - extraSize, headerEnd, 1)) throw new UnsupportedRarError('Verschlüsseltes Archiv');
         if (flags & 0x18) throw new UnsupportedRarError('Datei über mehrere Volumes verteilt');
         if (compInfo & 0x40) solid = true;
         entries.push({

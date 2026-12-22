@@ -127,7 +127,11 @@ export function analyzeSeries(entries) {
     if (n < 2) continue;
     const prefix = tok.get(list[0].key).slice(0, n).join(' ');
     if (alive.some(e => e.key === prefix)) continue;           // gibt es schon: Fall oben
-    const words = list[0].name.split(/\s+/).slice(0, n).join(' ').replace(/[\s\-–:,.;]+$/, '');
+    // Name aus dem Original: so viele Wörter, bis ihr Schlüssel den gemeinsamen Anfang erreicht (Artikel und Bindestriche zählen im Schlüssel anders)
+    const parts = list[0].name.split(/\s+/);
+    let used = 1;
+    while (used < parts.length && !seriesKey(parts.slice(0, used).join(' ')).startsWith(prefix)) used++;
+    const words = parts.slice(0, used).join(' ').replace(/[\s\-–:,.;]+$/, '');
     raw.push({ target: words, targetKey: prefix, members: list.map(e => e.key) });
   }
   for (let i = 0; i < alive.length; i++) {                    // zwei Buchstaben Unterschied bei langen Titeln

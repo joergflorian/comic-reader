@@ -1,0 +1,19 @@
+import { defineConfig, devices } from '@playwright/test';
+
+// WebKit ist der Motor hinter Safari auf iPad und iPhone. Echte iOS-Eigenheiten (iCloud, Home-Bildschirm,
+// Notch, Gesten) kann das nicht nachstellen: dafür bleibt der Test am Gerät.
+const PORT = 8177;
+
+export default defineConfig({
+  testDir: 'tests/e2e',
+  fullyParallel: true,
+  workers: 4,
+  forbidOnly: !!process.env.CI,
+  reporter: [['list']],
+  use: { baseURL: `http://127.0.0.1:${PORT}`, locale: 'de-DE', trace: 'retain-on-failure', screenshot: 'only-on-failure', serviceWorkers: 'block' },
+  webServer: { command: `python tools/devserver.py ${PORT}`, url: `http://127.0.0.1:${PORT}/index.html`, reuseExistingServer: false },
+  projects: [
+    { name: 'ipad-quer', use: { ...devices['iPad Pro 11 landscape'] } },
+    { name: 'iphone', use: { ...devices['iPhone 13'] } },
+  ],
+});
