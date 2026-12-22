@@ -210,7 +210,8 @@ function closeSheet() {
   setModal(null);
 }
 $('#libSheet').addEventListener('click', e => { if (e.target === e.currentTarget) closeSheet(); });
-addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#libSheet').hidden) closeSheet(); });
+// preventDefault: sonst schlösse dieselbe Taste über den CloseWatcher auch das darunter (die Auswahl)
+addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#libSheet').hidden) { e.preventDefault(); closeSheet(); } });
 
 const choice = (title, desc, onclick, cls = '') =>
   el('button', { class: 'choice ' + cls, type: 'button', onclick }, el('strong', {}, title), desc ? el('span', { class: 'muted' }, desc) : null);
@@ -246,8 +247,10 @@ async function setRead(list, read) {
   const t = Date.now();
   for (const c of list) {
     delete c.isNew;
-    if (read) { c.page = Math.max(0, c.pages - 1); c.lastRead = c.lastRead || t; }
-    else { c.page = 0; c.lastRead = 0; }
+    if (read) {
+      if (!c.lastRead) c.marked = true;                // nie im Reader geöffnet: nur abgehakt
+      c.page = Math.max(0, c.pages - 1); c.lastRead = c.lastRead || t;
+    } else { c.page = 0; c.lastRead = 0; delete c.marked; }
   }
   await Promise.all(list.map(c => putComic(c).catch(dbFail)));
   render();
@@ -255,11 +258,11 @@ async function setRead(list, read) {
 
 /** Markieren aus dem Menü eines Comics: die Seite, bei der man war, lässt sich zurückholen. */
 async function setReadUndoable(list, read, text) {
-  const before = list.map(c => [c, { page: c.page, lastRead: c.lastRead, isNew: c.isNew }]);
+  const before = list.map(c => [c, { page: c.page, lastRead: c.lastRead, isNew: c.isNew, marked: c.marked }]);
   await setRead(list, read);
   toast(text, { action: { icon: 'undo-2', label: 'Rückgängig', run: async () => {
     const back = before.filter(([c]) => comics.includes(c));           // inzwischen Entfernte nicht wieder anlegen
-    for (const [c, state] of back) { Object.assign(c, state); if (!state.isNew) delete c.isNew; }
+    for (const [c, state] of back) { Object.assign(c, state); if (!state.isNew) delete c.isNew; if (!state.marked) delete c.marked; }
     await Promise.all(back.map(([c]) => putComic(c).catch(dbFail)));
     render();
   } } });
@@ -320,18 +323,32 @@ function groupComics(list, mode, mergeSingles = state.view === 'list') {
 }
 
 const inProgress = () => comics.filter(c => c.lastRead && !isRead(c)).sort((a, b) => b.lastRead - a.lastRead);
-/** Weiterlesen: pro Serie der angefangene Band; ist der zuletzt gelesene fertig, der nächste ("Als Nächstes"). Neueste zuerst. */
+/** Der nächste ungelesene Band nach `rec` unter den Comics seiner Serie (bereits gelesene werden übersprungen). */
+function nextAfter(series, rec) {
+  const list = [...series].sort(compareVolumes);
+  const i = list.findIndex(c => c.key === rec.key);
+  return i >= 0 ? list.slice(i + 1).find(c => !isRead(c)) || null : null;
+}
+
+/**
+ * Weiterlesen: je Serie eine Karte, neueste zuerst. Es zählt, was zuletzt gelesen wurde: ein angefangener Band oder,
+ * nach einem fertigen, der nächste ("Als Nächstes"). Nur als gelesen Abgehaktes (`marked`) löst nichts aus.
+ */
 function readingList() {
-  const started = new Map(), done = new Map();
-  for (const c of comics.filter(c => c.lastRead).sort((a, b) => b.lastRead - a.lastRead)) {
-    const key = groupKey(seriesName(c)), map = isRead(c) ? done : started;
-    if (!map.has(key)) map.set(key, c);
+  const bySeries = new Map();                          // einmal gruppieren: bei Hunderten Comics spürbar schneller
+  for (const c of comics) {
+    const key = groupKey(seriesName(c));
+    if (!bySeries.has(key)) bySeries.set(key, []);
+    bySeries.get(key).push(c);
   }
-  const list = [...started.values()].map(c => ({ c, at: c.lastRead, next: false }));
-  for (const [key, finished] of done) {
-    if (started.has(key)) continue;
-    const c = nextComic(finished);
-    if (c && !c.lastRead) list.push({ c, at: finished.lastRead, next: true });
+  const newest = items => items.reduce((a, c) => !a || c.lastRead > a.lastRead ? c : a, null);
+  const list = [];
+  for (const series of bySeries.values()) {
+    const started = newest(series.filter(c => c.lastRead && !isRead(c)));
+    const done = newest(series.filter(c => isRead(c) && !c.marked));
+    const next = done && (!started || done.lastRead > started.lastRead) ? nextAfter(series, done) : null;
+    if (next) list.push({ c: next, at: done.lastRead, next: !next.lastRead });
+    else if (started) list.push({ c: started, at: started.lastRead, next: false });
   }
   return list.sort((a, b) => b.at - a.at);
 }
@@ -627,7 +644,7 @@ function buildCard(c) {
   const cover = el('div', { class: 'cover' });
   const label = el('div', { class: 'card-label' }), title = el('div', { class: 'card-title' }), meta = el('div', { class: 'card-meta' }), extra = el('div', { class: 'card-extra' });
   open.append(cover, el('div', { class: 'card-text' }, label, title, meta, extra));
-  const status = el('span', { class: 'sr-only', id: `card-state-${++cardCount}` });
+  const status = el('span', { id: `card-state-${++cardCount}`, hidden: '' });
   open.setAttribute('aria-describedby', status.id);
   return Object.assign(node, { li: el('div', {}, open, menu, status), open, menu, cover, label, title, meta, extra, status });
 }
@@ -835,17 +852,24 @@ async function chooseFolder() {
   await readFolder();
 }
 
+const UNREADABLE = 'ließ sich im Ordner nicht lesen (gesperrt oder nicht geladen)';
+const chooseAction = before => ({ icon: 'folder', label: 'Ordner wählen', run: () => { if (before) before(); chooseFolder(); } });
+
+/** Liest den gemerkten Ordner ein. false = er ließ sich nicht lesen. */
 async function readFolder(options) {
   toast('Lese den Ordner …', { sticky: true });
+  const unreadable = [];
   let files;
-  try { files = await folderFiles(savedDir); }
+  try { files = await folderFiles(savedDir, unreadable); }
   catch (e) {
     dlog(`Gemerkter Ordner nicht lesbar: ${(e && e.message) || e}`, 'warn');
-    toast(`Der Ordner „${savedDir.name}“ ist nicht erreichbar. Bitte unter „Mehr“ neu wählen.`, { error: true });
-    return;
+    toast(`Der Ordner „${savedDir.name}“ ist nicht erreichbar.`, { error: true, sticky: true, action: chooseAction() });
+    return false;
   }
   hideToast();
-  await handleFiles(files, options);
+  setProblems(getProblems().filter(p => p.reason !== UNREADABLE || !files.some(f => f.name === p.name)));    // geht wieder
+  await handleFiles(files, { ...options, unreadable });
+  return true;
 }
 
 /** Gemerkten Ordner wieder verbinden. `ask` = den Browser um die Freigabe bitten (nur direkt nach einem Tipp). */
@@ -853,6 +877,14 @@ async function reconnect(ask, options) {
   if (!savedDir) return;
   if (await folderAccess(savedDir, ask).catch(() => false)) return readFolder(options);
   if (ask) toast('Ohne Freigabe kann die App den Ordner nicht lesen.', { error: true });
+  return false;
+}
+
+/** Ein bestimmtes Comic aus dem gemerkten Ordner öffnen. Liegt es nicht (mehr) darin: sagen und neu wählen lassen. */
+async function openRemembered(rec) {
+  if (!(await reconnect(true)) || importing || handles.has(rec.key)) return;
+  toast(`„${shortTitle(rec.title)}“ liegt nicht im Ordner „${savedDir.name}“.`,
+    { error: true, sticky: true, action: chooseAction(() => { pendingKey = rec.key; }) });
 }
 
 /** "Ordner verbinden": erst den gemerkten Ordner, sonst wählen lassen. */
@@ -959,7 +991,7 @@ function openLpop(anchor, cls, nodes, label) {
   pop.style.top = top + 'px';
   setModal(pop);
 }
-addEventListener('keydown', e => { if (e.key === 'Escape' && lpopAnchor) closeLpop(); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && lpopAnchor) { e.preventDefault(); closeLpop(); } });
 
 const mitem = (name, label, onclick, value = '', cls = '') =>
   el('button', { class: 'mitem ' + cls, type: 'button', role: 'menuitem', onclick }, icon(name), el('span', {}, label), value ? el('span', { class: 'val' }, value) : null);
@@ -1234,7 +1266,7 @@ function openHelp() {
         ['Einspielen:', 'Mehr → „Sicherung einspielen“. Liegt die Datei „comicreader-backup.json“ im Comic-Ordner, wird sie beim Ordner wählen automatisch eingespielt.'],
         ['Vollbild:', APPLE ? 'In Safari Teilen → „Zum Home-Bildschirm“, dann startet die App ohne Safari-Leisten.' : 'Im Browser-Menü „App installieren“ oder „Zum Startbildschirm hinzufügen“, dann startet die App ohne Browser-Leisten.']),
       part('Updates und Probleme',
-        ['Update:', 'Die App prüft bei jedem Öffnen. Ist noch nichts verbunden, lädt sie die neue Version selbst. Sind Comics verbunden, erscheint ein gelber Punkt an „Mehr“ und eine Zeile mit „Aktualisieren“. Danach startet die App neu, du wählst den Ordner einmal erneut und das zuletzt geöffnete Comic geht auf derselben Seite weiter. Die Version steht unten in der Bibliothek und unter Mehr.'],
+        ['Update:', 'Die App prüft bei jedem Öffnen. Ist noch nichts verbunden, lädt sie die neue Version selbst. Sind Comics verbunden, erscheint ein gelber Punkt an „Mehr“ und eine Zeile mit „Aktualisieren“. Danach startet die App neu' + (CAN_REMEMBER ? '' : ', du wählst den Ordner einmal erneut') + ' und das zuletzt geöffnete Comic geht auf derselben Seite weiter. Die Version steht unten in der Bibliothek und unter Mehr.'],
         ['Comic öffnet nicht:', 'Der Ordner ist nicht verbunden. Ordner erneut wählen.'],
         ['Fehlersuche:', '„Protokoll öffnen“ unten in dieser Hilfe zeigt, was die App getan hat. „Kopieren“ oder „Teilen“ schickt es weiter.'],
         ['Kein Zugriff auf Dateien:', APPLE ? 'Dateien-App prüfen, ob der Ordner vollständig aus iCloud geladen ist.' : `${ICLOUD_HINT}`])),
@@ -1367,7 +1399,7 @@ function openProblems() {
   openSheet('Nicht lesbare Dateien',
     el('p', { class: 'muted small' }, `Diese Dateien konnten nicht gelesen werden oder wurden übersprungen. Nicht geladen oder offline: ${LOAD_TIP} Dann den Ordner erneut verbinden. Solide oder verschlüsselte RAR-Archive lassen sich mit dem PC-Skript tools/cbr2cbz.mjs verlustfrei in CBZ umpacken.`),
     el('div', { class: 'chapters' }, ...list.map(p => el('div', { class: 'problem' },
-      el('strong', {}, p.name), el('span', { class: 'muted small' }, `${sizeText(p.size)} · ${p.reason}`)))),
+      el('strong', {}, p.name), el('span', { class: 'muted small' }, [p.size ? sizeText(p.size) : '', p.reason].filter(Boolean).join(' · '))))),
     el('button', { class: 'btn', type: 'button', onclick: () => { setProblems([]); closeSheet(); } }, 'Liste leeren'));
 }
 
@@ -1375,6 +1407,13 @@ function openProblems() {
 let markNewImports = false;      // gesetzt, wenn die Bibliothek schon Comics hatte: dann sind neue Dateien "Neu"
 
 class SkippedError extends Error {}
+class SaveError extends Error {}                 // die Datei war lesbar, nur das Speichern im Browser ging nicht
+let storageFull = false;
+const saveNew = rec => putComic(rec).catch(e => {
+  storageFull = !!e && e.name === 'QuotaExceededError';
+  dlog(`Speichern fehlgeschlagen: ${(e && e.name) || ''} ${(e && e.message) || e}`, 'error');
+  throw new SaveError(storageFull ? 'Der Speicher des Browsers ist voll. Das Comic wurde nicht gespeichert.' : 'Speichern im Browser fehlgeschlagen.');
+});
 const SLOW_AFTER_S = 4;          // so lange darf eine Datei brauchen, bevor der iCloud-Hinweis erscheint
 const sizeText = bytes => bytes >= 1073741824 ? `${(bytes / 1073741824).toFixed(1).replace('.', ',')} GB` : `${Math.max(1, Math.round(bytes / 1048576))} MB`;
 let skipNow = null, cancelled = false;
@@ -1411,7 +1450,7 @@ const LOAD_TIP = APPLE ? 'In der Dateien-App den Ordner lange drücken → „Je
 const ICLOUD_HINT = `Datei nicht geladen oder offline. ${LOAD_TIP}`;
 const NOT_LOADED = APPLE ? 'noch nicht aus iCloud geladen' : 'noch nicht geladen';
 function readReason(e) {
-  if (e instanceof UnsupportedComicError) return e.message;
+  if (e instanceof UnsupportedComicError || e instanceof SaveError) return e.message;
   if (e && (e.name === 'NotReadableError' || e.name === 'NotFoundError')) return ICLOUD_HINT;
   dlog(`Unbekannter Lesefehler: ${(e && e.message) || e}`, 'warn');          // Wortlaut der Bibliotheken ist englisch: nur ins Protokoll
   return 'Die Datei ließ sich nicht lesen. Vielleicht ist sie beschädigt oder nicht vollständig geladen.';
@@ -1443,7 +1482,7 @@ async function importFile(file, ctx = { skipped: false }) {
       index: comic.index || null,         // RAR: Kopfdaten-Index, damit das Öffnen nicht erneut alle Header liest
     };
     applyMeta(rec, meta);
-    await putComic(rec);
+    await saveNew(rec);
     if (!comics.some(c => c.key === rec.key)) comics.push(rec);
     return rec;
   } finally {
@@ -1524,7 +1563,7 @@ async function acquireWakeLock() {
 }
 function releaseWakeLock() { if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; } }
 
-async function handleFiles(files, { auto = false } = {}) {
+async function handleFiles(files, { auto = false, unreadable = [] } = {}) {
   if (importing) { toast('Es läuft gerade ein Import. Bitte warten, bis er fertig ist.'); return; }
   const picked = [...files];
   const list = picked.filter(f => COMIC_RE.test(f.name) && !f.name.startsWith('._') && f.size > 0);
@@ -1532,8 +1571,10 @@ async function handleFiles(files, { auto = false } = {}) {
   const backups = picked.filter(f => BACKUP_RE.test(f.name) && !f.name.startsWith('._'));
   if (backups.length) restored = await importBackupFiles(backups).catch(e => { dlog('Sicherung lesen: ' + ((e && e.message) || e)); return null; });
   dlog(`Auswahl: ${picked.length} Dateien, ${list.length} Comics, ${pickStart ? ms(pickStart) : '?'} nach dem Tippen`);
+  for (const name of unreadable) addProblem({ name }, UNREADABLE);
   if (!list.length) {
-    if (restored) { render(); toast(restoredText(restored)); }
+    if (unreadable.length) { render(); toast(`${unreadable.length === 1 ? `${unreadable[0]} ließ` : `${unreadable.length} Einträge ließen`} sich nicht lesen.`, { error: true, sticky: true, action: { icon: 'file-text', label: 'Details', run: openProblems } }); }
+    else if (restored) { render(); toast(restoredText(restored)); }
     else if (backups.length) toast('Die Sicherung im Ordner ist schon eingelesen.');
     else if (picked.length) toast('Keine Comics gefunden (CBZ, CBR, ZIP oder PDF).', { error: true });
     return;
@@ -1571,6 +1612,7 @@ async function handleFiles(files, { auto = false } = {}) {
   if (fresh.length || needMeta) { importing = true; await acquireWakeLock(); }
   cancelled = false;
   let left = 0;                                        // nach „Abbrechen“ nicht mehr eingelesen
+  let unsaved = 0;                                     // gelesen, aber nicht gespeichert
   try {
     for (const [i, file] of fresh.entries()) {
       const key = fileKey(file);
@@ -1578,7 +1620,7 @@ async function handleFiles(files, { auto = false } = {}) {
       try {
         const rec = await withSlowHint('Lese ein:', i, fresh.length, file, ctx => importFile(file, ctx));
         const folder = folders.get(file);
-        if (folder) { rec.folder = folder; await putComic(rec); }          // leer = ohne Gruppe
+        if (folder) { rec.folder = folder; await saveNew(rec); }           // leer = ohne Gruppe
         clearProblem(file.name);
         first = first || rec;
         if (!(i % 5)) render();                          // Bibliothek wächst sichtbar mit
@@ -1591,6 +1633,7 @@ async function handleFiles(files, { auto = false } = {}) {
           addProblem(file, `übersprungen, ${NOT_LOADED}`);
           continue;
         }
+        if (e instanceof SaveError) unsaved++;
         const reason = readReason(e);
         dlog(`Import-Fehler: ${file.name} (${(file.size / 1048576).toFixed(0)} MB): ${(e && e.name) || ''} ${(e && e.message) || ''}`, 'warn');
         errors.push(`${file.name}: ${reason}`);
@@ -1607,9 +1650,12 @@ async function handleFiles(files, { auto = false } = {}) {
   render();
   if (fresh.length) dlog(`Import fertig: ${fresh.length} neu, ${errors.length} Fehler`);
   const done = fresh.length - errors.length - skipped.length - left;
-  if (errors.length || skipped.length) {
+  const bad = [...errors.map(e => e.split(': ')[0]), ...unreadable];
+  const broken = bad.length - unsaved;
+  if (bad.length || skipped.length) {
     const parts = [
-      errors.length ? `${comicsN(errors.length)} nicht lesbar${errors.length === 1 ? `: ${errors[0].split(': ')[0]}` : ''}` : '',
+      broken ? `${comicsN(broken)} nicht lesbar${broken === 1 && !unsaved ? `: ${bad[0]}` : ''}` : '',
+      unsaved ? `${comicsN(unsaved)} nicht gespeichert (${storageFull ? 'Speicher des Browsers voll' : 'Speichern fehlgeschlagen'})` : '',
       skipped.length ? `${comicsN(skipped.length)} übersprungen (${NOT_LOADED})` : '',
       done > 0 ? `${done} neu eingelesen` : '',
       cancelled ? 'Einlesen abgebrochen' : '',
@@ -1621,7 +1667,7 @@ async function handleFiles(files, { auto = false } = {}) {
   if (wanted && handles.has(wanted.key)) { pendingKey = resumeKey = null; return startReading(wanted); }
   if (wanted && list.length === 1) { toast('Das war nicht die passende Datei. Bitte die Datei mit dem gleichen Namen wählen.', { error: true }); return; }
   pendingKey = resumeKey = null;
-  if (!auto && list.length === 1 && first && !errors.length) startReading(first);       // beim stillen Verbinden nichts von selbst öffnen
+  if (!auto && list.length === 1 && first && !errors.length && !unreadable.length) startReading(first);       // beim stillen Verbinden nichts von selbst öffnen
 }
 
 /** Umbenannte, aber entfernte Comics: der Eintrag in der Sperrliste zieht mit. Kürzt `fresh` und gibt die neuen Schlüssel zurück. */
@@ -1697,11 +1743,7 @@ function readerTitle(rec) {
   return n != null && !twin ? { title: seriesName(rec), volume: `Band ${n}` } : { title: shortTitle(rec.title), volume: '' };
 }
 
-function nextComic(rec) {
-  const list = comics.filter(c => sameSeries(c, rec)).sort(compareVolumes);
-  const i = list.findIndex(c => c.key === rec.key);
-  return i >= 0 ? list.slice(i + 1).find(c => !isRead(c)) || null : null;   // bereits gelesene Bände überspringen
-}
+const nextComic = rec => nextAfter(comics.filter(c => sameSeries(c, rec)), rec);
 
 /** Vom Reader aus direkt zum nächsten Band wechseln (ohne Umweg über die Bibliothek). */
 async function continueWith(rec) {
@@ -1734,7 +1776,7 @@ function openFromLibrary(key) {
   if (!handles.has(key)) {              // muss synchron im Tippen passieren, sonst blockt iOS den Dateidialog
     pendingKey = key;
     pickStart = now();
-    if (savedDir) { reconnect(true); return; }        // gemerkter Ordner: nur die Freigabe holen
+    if (savedDir) { openRemembered(rec); return; }     // gemerkter Ordner: nur die Freigabe holen
     if (CAN_REMEMBER) { chooseFolder(); return; }
     if (FOLDER_PICK) {                  // ein Ordner verbindet gleich alle Comics, nicht nur dieses
       const folder = localStorage.getItem('cr.folder');
@@ -1804,6 +1846,7 @@ function onPage(page, last = page) {
   active.page = last >= active.pages - 1 ? last : page;           // Doppelseite: ist die letzte Seite im Paar, zählt der Band als gelesen
   active.lastRead = Date.now();
   delete active.isNew;
+  delete active.marked;                                  // jetzt wirklich gelesen
   clearTimeout(saveTimer);
   saveTimer = setTimeout(flushProgress, 800);
 }

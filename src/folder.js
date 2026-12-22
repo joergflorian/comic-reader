@@ -28,16 +28,19 @@ export async function folderAccess(handle, ask) {
   return ask && await handle.requestPermission(options) === 'granted';
 }
 
-/** Alle Dateien samt Unterordnern, mit demselben Pfad wie bei der Ordnerwahl über das Dateifeld. */
-export async function folderFiles(dir, prefix = dir.name) {
+/** Alle Dateien samt Unterordnern, mit demselben Pfad wie bei der Ordnerwahl über das Dateifeld.
+ *  Was sich nicht lesen lässt (gesperrt, nicht aus der Cloud geladen), landet mit seinem Namen in `unreadable`. */
+export async function folderFiles(dir, unreadable = [], prefix = dir.name) {
   const files = [];
   for await (const entry of dir.values()) {
     if (entry.name.startsWith('.')) continue;
     const path = `${prefix}/${entry.name}`;
-    if (entry.kind === 'directory') { files.push(...await folderFiles(entry, path)); continue; }
-    const file = await entry.getFile();
-    Object.defineProperty(file, 'webkitRelativePath', { value: path });
-    files.push(file);
+    try {
+      if (entry.kind === 'directory') { files.push(...await folderFiles(entry, unreadable, path)); continue; }
+      const file = await entry.getFile();
+      Object.defineProperty(file, 'webkitRelativePath', { value: path });
+      files.push(file);
+    } catch { unreadable.push(entry.name); }
   }
   return files;
 }

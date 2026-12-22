@@ -6,7 +6,7 @@ export const BACKUP_NAME = 'comicreader-backup.json';
 export const BACKUP_RE = /^comicreader-backup.*\.json$/i;
 
 const FIELDS = ['key', 'name', 'size', 'title', 'format', 'pages', 'chapters', 'page', 'lastRead', 'added',
-  'series', 'seriesManual', 'number', 'manga', 'metaChecked', 'folder'];
+  'series', 'seriesManual', 'number', 'manga', 'metaChecked', 'folder', 'marked'];
 const FILL = ['series', 'seriesManual', 'number', 'manga', 'folder'];           // nur ergänzen, wenn lokal leer
 
 // Nach key sortiert: sonst hinge der Fingerabdruck davon ab, ob die Liste gerade eingelesen oder aus der DB geladen wurde.
@@ -57,6 +57,7 @@ function cleanComic(c) {
   if (Number.isFinite(c.number)) out.number = c.number;
   if (typeof c.manga === 'boolean') out.manga = c.manga;
   if (typeof c.metaChecked === 'boolean') out.metaChecked = c.metaChecked;
+  if (c.marked === true) out.marked = true;
   if (Array.isArray(c.chapters)) out.chapters = c.chapters.filter(x => x && typeof x.title === 'string' && Number.isFinite(x.start));
   if (!out.format) out.format = /\.(cbr|rar)$/i.test(c.name) ? 'cbr' : /\.pdf$/i.test(c.name) ? 'pdf' : 'cbz';
   return out;
@@ -86,7 +87,10 @@ export function mergeBackup(local, data, localRemoved = []) {
       continue;
     }
     let touched = false;
-    if ((b.lastRead || 0) > (c.lastRead || 0)) { c.page = b.page || 0; c.lastRead = b.lastRead; touched = true; updated++; }
+    if ((b.lastRead || 0) > (c.lastRead || 0)) {
+      c.page = b.page || 0; c.lastRead = b.lastRead; touched = true; updated++;
+      if (b.marked) c.marked = true; else delete c.marked;
+    }
     for (const f of FILL) if ((c[f] === undefined || c[f] === null || c[f] === '') && b[f] !== undefined && b[f] !== null) { c[f] = b[f]; touched = true; }
     if (touched) changed.push(c);
   }

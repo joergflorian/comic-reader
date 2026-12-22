@@ -1,5 +1,11 @@
 # Änderungen
 
+## 1.0.44 RC (2026-12-22)
+
+- „Weiterlesen“: nur abgehakte Bände zählen nicht mehr als gelesen; ein früher angefangener Band verdrängt den nächsten nicht; Berechnung bei großen Bibliotheken schlanker
+- Am PC: Escape verwirft die Auswahl nicht mehr; eine unlesbare Datei verhindert das Verbinden des Ordners nicht; liegt ein Comic nicht im gemerkten Ordner, bietet die App die Ordnerwahl an
+- Voller Speicher wird nicht mehr als beschädigte Datei gemeldet; VoiceOver liest den Lesestand nur einmal; Hilfetext zu Updates passt zum Gerät
+
 ## 1.0.43 RC (2026-12-22)
 
 - Windows und Android: Texte passen zum Gerät; die Zurück-Taste schließt Fenster, Menüs und Auswahl; Rechtsklick öffnet das Menü am Comic; am PC merkt sich die App den Ordner; eigenes App-Symbol für Android

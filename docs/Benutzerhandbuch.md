@@ -48,7 +48,7 @@ Wichtig zu wissen:
 
 ### Weiterlesen
 
-Oben stehen bis zu **drei Karten, eine pro Serie**: das angefangene Comic mit Cover, Serie, Band, Seite und Fortschrittsbalken oder, wenn du einen Band fertig gelesen hast, der nächste als **Als Nächstes**. Alle angefangenen zeigt der Filter **Angefangen**.
+Oben stehen bis zu **drei Karten, eine pro Serie**: das angefangene Comic mit Cover, Serie, Band, Seite und Fortschrittsbalken oder, wenn du einen Band fertig gelesen hast, der nächste als **Als Nächstes**. Nur als gelesen abgehakte Bände zählen dafür nicht. Alle angefangenen zeigt der Filter **Angefangen**.
 
 Ein Einzelheft ohne Bandnummer steht unter **Einzelband**, sein Name unter dem Cover.
 
