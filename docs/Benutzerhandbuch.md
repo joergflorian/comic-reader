@@ -1,6 +1,6 @@
 # Benutzerhandbuch
 
-Dieses Handbuch beschreibt die Bedienung des Comic Readers auf dem iPad. Die gleiche Anleitung steht in der App unter **Mehr → Hilfe**.
+Dieses Handbuch beschreibt die Bedienung des Comic Readers auf dem iPad. Was auf Windows und Android anders ist, steht unter [Installieren](#1-installieren) und [Comics verbinden](#2-comics-verbinden). Die Anleitung zum eigenen Gerät steht in der App unter **Mehr → Hilfe**.
 
 ## Inhalt
 
@@ -20,6 +20,8 @@ Dieses Handbuch beschreibt die Bedienung des Comic Readers auf dem iPad. Die gle
 2. **Teilen → Zum Home-Bildschirm**. Danach startet die App im Vollbild, ohne Safari-Leisten.
 3. Die App einmal vom Home-Bildschirm öffnen.
 
+**Windows und Android:** Die Adresse in Edge oder Chrome öffnen und im Browser-Menü **App installieren** bzw. **Zum Startbildschirm hinzufügen** wählen. Unter Android schließt die Zurück-Taste offene Fenster und Menüs, am PC öffnet ein Rechtsklick das Menü am Comic.
+
 Die App sieht nur die Dateien, die du ihr ausdrücklich zeigst. Sie liegt nicht im App Store und braucht keinen Account.
 
 ## 2. Comics verbinden
@@ -31,20 +33,24 @@ Die App **kopiert keine Comics**. Sie liest die Dateien nur, wenn du ein Comic �
 | Ordner verbinden | **Mehr → Ordner wählen**, oder in der Hinweiszeile **Ordner verbinden** |
 | Einzelne Dateien verbinden | **Mehr → Einzelne Dateien wählen** |
 
+Am **PC** (Edge, Chrome) merkt sich die App den gewählten Ordner. Fragt der Browser nach einem Neustart, **Ordner verbinden** tippen und den Zugriff bei jedem Besuch erlauben. Unter **Android** wird der Ordner wie am iPad jedes Mal neu gewählt, und die Comics müssen auf dem Gerät oder der SD-Karte liegen.
+
 Wichtig zu wissen:
 
 - **Nach jedem Neustart der App den Ordner einmal erneut wählen.** Safari erlaubt Webseiten keinen dauerhaften Zugriff auf Dateien. Lesestand, Cover und Einstellungen bleiben dabei erhalten, verbunden wird nur der Zugriff.
 - Beim Verbinden werden **neue** Comics eingelesen (Cover, Seitenzahl, Titel), **bekannte** nur wieder verbunden. Das Einlesen kann bei vielen Comics etwas dauern, der Bildschirm bleibt währenddessen an.
 - **Umbenannte Dateien** erkennt die App an der Dateigröße. Der Lesestand bleibt erhalten. Ist die Zuordnung nicht eindeutig (zwei Dateien mit gleicher Größe), rät die App nicht.
 - Liegt eine Datei nur in iCloud und ist nicht geladen, dauert das erste Öffnen länger. Die App zeigt dann einen Hinweis.
-- Beim Einlesen eines Ordners erscheint nach wenigen Sekunden „*Name* (1,3 GB) wird aus iCloud geladen … 0:42“. Mit **Überspringen** geht es mit der nächsten Datei weiter. Die übersprungene Datei steht unter *Mehr → Nicht lesbare Dateien* und wird beim nächsten Verbinden erneut versucht. Am sichersten: vorher in der Dateien-App den Ordner lange drücken → **Jetzt laden**.
+- Beim Einlesen eines Ordners erscheint nach wenigen Sekunden „*Name* (1,3 GB) wird aus iCloud geladen … 0:42“. Mit **Überspringen** geht es mit der nächsten Datei weiter. Die übersprungene Datei steht unter *Mehr → Nicht lesbare Dateien* und wird beim nächsten Verbinden erneut versucht. **Abbrechen** beendet das Einlesen; was schon gelesen ist, bleibt. Am sichersten: vorher in der Dateien-App den Ordner lange drücken → **Jetzt laden**.
 - Ist in einem Ordner die Datei `comicreader-backup.json` (siehe [Sicherung](#6-sicherung-und-daten)), wird sie beim Verbinden automatisch eingespielt.
 
 ## 3. Die Bibliothek
 
 ### Weiterlesen
 
-Oben stehen bis zu **drei angefangene Comics** mit Cover, Serie, Band, Seite und Fortschrittsbalken, **eines pro Serie**. Alle angefangenen zeigt der Filter **Angefangen**.
+Oben stehen bis zu **drei Karten, eine pro Serie**: das angefangene Comic mit Cover, Serie, Band, Seite und Fortschrittsbalken oder, wenn du einen Band fertig gelesen hast, der nächste als **Als Nächstes**. Alle angefangenen zeigt der Filter **Angefangen**.
+
+Ein Einzelheft ohne Bandnummer steht unter **Einzelband**, sein Name unter dem Cover.
 
 ### Filter und Suche
 
@@ -60,7 +66,7 @@ Das Menü ist eine schmale Leiste unter dem Knopf. Jede Zeile zeigt Symbol, Name
 |---|---|
 | Anordnung | Raster oder Liste |
 | Größe | Winzig, Klein, Mittel, Groß (Karten im Raster, Umschlag und Schrift in der Liste) |
-| Sortieren | Zuletzt gelesen, Name A–Z, Hinzugefügt |
+| Sortieren | Zuletzt gelesen, Name A–Z, Hinzugefügt; bei Gruppierung nach Serie oder Ordner ordnet das die Gruppen, die Bände darin bleiben nach Nummer |
 | Gruppieren | Keine, Ordner, Serie, Status, Format, Anfangsbuchstabe |
 | Gelesene Comics | Zeigen, Abdunkeln, Ausblenden |
 | Hell/Dunkel | System (folgt dem iPad), Hell, Dunkel |
@@ -132,13 +138,15 @@ Nach einem **Sprung** um mehr als zwei Seiten (Schieber, Seitenzahl, Übersicht)
 | Richtung | nach rechts oder nach links (Manga) |
 | Ränder | Weiße oder schwarze Ränder automatisch abschneiden |
 
-Auf dem Handy (schmaler Bildschirm oder Querformat) ist „Anpassen“ eine einfache Kachel: jeder Tipp schaltet zur nächsten Anpassung weiter. Die Leiste ist dort niedriger, damit mehr von der Seite sichtbar bleibt.
+Jeder Tipp auf **Anpassen** schaltet zur nächsten Anpassung weiter. Auf dem Handy ist die Leiste niedriger, damit mehr von der Seite sichtbar bleibt.
+
+Oben im Reader stehen Serie und Band. Ein ungelesenes oder fertiges Comic nur anzusehen ändert seinen Lesestand nicht: erst das Weiterblättern zählt.
 
 Ein gelber Rahmen zeigt, was nicht auf der Grundeinstellung steht. **Anpassen** und **Richtung** gelten je Serie, **Doppelseite** und **Ränder** überall. Das „?“ oben im Reader erklärt alle Symbole.
 
 ### Letzte Seite
 
-Tippe auf der letzten Seite noch einmal oder blättere weiter: Am rechten Rand (bei Manga am linken) erscheint **Nächster Band** mit dem Cover des nächsten ungelesenen Bandes. Antippen öffnet ihn. **Bibliothek** führt zurück. Folgt kein ungelesener Band, steht dort „Ende“.
+Tippe auf der letzten Seite noch einmal oder blättere weiter: Am rechten Rand (bei Manga am linken) erscheint **Nächster Band** mit dem Cover des nächsten ungelesenen Bandes. Antippen öffnet ihn. Zurück geht es oben links mit **Bibliothek**. Folgt kein ungelesener Band, steht dort „Ende“ mit dem Knopf **Bibliothek**.
 
 ### Bildschirm
 

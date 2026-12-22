@@ -1,3 +1,14 @@
+/**
+ * Android-Zurücktaste und Escape schließen das oberste Fenster, statt die Seite zu verlassen (CloseWatcher; Safari kennt
+ * ihn nicht, dort gibt es auch keine Zurücktaste). Gibt eine Funktion zurück, die die Überwachung wieder beendet.
+ */
+export function backCloses(close) {
+  if (!window.CloseWatcher) return () => {};
+  const watcher = new window.CloseWatcher();
+  watcher.onclose = close;
+  return () => watcher.destroy();
+}
+
 // Kleiner DOM-Helfer: el('button', { class: 'btn', onclick: fn }, 'Text', weitereKnoten)
 export function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);

@@ -363,6 +363,7 @@ html.reading, html.reading body { background: #000; }
 .seg-btn[aria-pressed=true] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
 .chapters { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
 .chapters:empty { display: none; }
+.chapters.sugg { flex: none; max-height: 34vh; overflow-y: auto; }   /* viele Serien: die Liste scrollt, „Zuweisen“ bleibt in Sicht */
 .chapter { display: flex; justify-content: space-between; gap: 12px; min-height: 44px; padding: 10px 14px; border: 0; background: var(--surface-2); text-align: left; cursor: pointer; }
 .chapter + .chapter { border-top: 1px solid var(--line); }
 .chapter span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -520,6 +521,7 @@ div.group-title { cursor: default; }
   background: rgba(10, 11, 13, .9);
 }
 .help[hidden] { display: none; }
+.help-new { margin: 0 auto; max-width: 30em; font-size: 16px; line-height: 1.4; text-align: center; }
 .help h2 { font-size: 20px; text-align: center; }
 .help-zones { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr); gap: 8px; min-height: 30vh; }
 .help-zone {
@@ -548,24 +550,11 @@ div.group-title { cursor: default; }
 .t-text { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.2; }
 .t-label { font-size: 11px; color: var(--muted); }
 .t-value { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tile.fit { flex: 2.6 1 290px; cursor: default; padding: 4px 8px 4px 10px; }
-.tile.fit:active { background: var(--surface-2); }
-.t-seg { display: flex; gap: 2px; margin-top: 2px; }
-.t-seg button {
-  flex: 1; min-height: 44px; padding: 0 6px; border: 0; border-radius: 7px; background: var(--surface);
-  font-size: 13px; color: var(--text); cursor: pointer; white-space: nowrap;
-}
-.t-seg button[aria-pressed=true] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
-
 /* Handy (schmal oder Querformat): untere Leiste niedriger, damit mehr von der Seite bleibt */
-.tile.fit-cycle { display: none; }
 @media (max-width: 600px), (max-height: 500px) {
   .bar.bottom { padding-bottom: calc(max(var(--safe-b), 8px) + 8px); }
   .tiles { display: grid; grid-template-columns: repeat(3, 1fr); }
   .tile { min-height: 46px; padding: 4px 8px; gap: 6px; flex: none; }
-  .tile.fit { display: none; }
-  .tile.fit-cycle { display: flex; }
-  .tile.fit-cycle[hidden] { display: none; }
   .t-value { font-size: 13px; }
 }
 @media (max-height: 500px) and (min-width: 600px) {
@@ -700,4 +689,23 @@ div.group-title { cursor: default; }
   .group-head .group-title { flex: 1 1 100%; }
   .group-head .group-action { padding: 0 10px; }
   .group-head .group-action:first-of-type { margin-left: auto; }
+}
+
+/* Seriennamen: zwei Zeilen statt Punkte */
+.sgroup button.group-title .name { white-space: normal; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
+.sgroup button.group-title .count { font-size: 12px; }
+/* Einzelheft ohne Nummer: der ganze Name unter dem Cover */
+.sgroup.oneshot .card-label { -webkit-line-clamp: 4; line-clamp: 4; }
+/* Nichts verbunden (nach jedem Neustart): Cover in voller Farbe, der Knopf zum Verbinden groß neben dem Text */
+.library.none-linked .card.offline .cover img { opacity: 1; }
+.ib-row.connect { justify-content: flex-start; flex-wrap: wrap; }
+.ib-row.connect .txt { flex: 0 1 auto; font-size: 16px; }
+.ib-row.connect .btn.small { min-height: 44px; padding: 0 22px; font-size: 16px; font-weight: 700; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+/* Hilfe: kurze Zeilen, volle Schriftfarbe */
+.help-part ul { max-width: 68ch; }
+.help-part li { color: var(--text); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 700px) {
+  .removed-row { flex-direction: column; align-items: stretch; }
+  .removed-row .btn { justify-content: center; }
 }

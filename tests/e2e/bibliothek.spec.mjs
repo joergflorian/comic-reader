@@ -2,7 +2,7 @@ import { test, expect, library, card, openComic, showBars, pickFiles, comicFile 
 
 test('Einlesen: Serien werden gruppiert, Lesestand überlebt das Neuladen', async ({ page }) => {
   await library(page);
-  await expect(page.locator('.group-title')).toContainText(['Alpha', 'Beta']);
+  await expect(page.locator('.group-title')).toContainText(['Alpha', 'Einzelband']);
   await openComic(page, 'Beta');
   await showBars(page);
   await page.getByRole('slider', { name: 'Seite' }).fill('4');
@@ -17,7 +17,7 @@ test('Einlesen: Serien werden gruppiert, Lesestand überlebt das Neuladen', asyn
 test('Einlesen: defekte Datei steht in der Liste, die Meldung nennt „Mehr“', async ({ page }) => {
   await pickFiles(page, [await comicFile('Gut.cbz'), { name: 'Kaputt.cbz', mimeType: 'application/zip', buffer: Buffer.from('kein Archiv, nur Text') }]);
   await expect(page.locator('#toast')).toContainText('1 Comic nicht lesbar');
-  await expect(page.locator('#toast')).toContainText('unter „Mehr“');
+  await expect(page.locator('#toast')).toContainText('nicht lesbar');
   await page.getByRole('button', { name: 'Mehr', exact: true }).click();
   await page.getByRole('menuitem', { name: /Nicht lesbare Dateien/ }).click();
   await expect(page.getByRole('dialog', { name: 'Nicht lesbare Dateien' })).toContainText('Kaputt.cbz');
@@ -30,7 +30,7 @@ test('Einlesen: hängende Datei zeigt den iCloud-Hinweis und lässt sich übersp
     window.__hang = true;                     // genau das erste Lesen des Dateikopfs bleibt stehen
   });
   await page.locator('#picker').setInputFiles([await comicFile('Haengt.cbz'), await comicFile('Geht.cbz', { pages: 7 })]);
-  await expect(page.locator('.progress-text')).toContainText('Wird aus iCloud geladen', { timeout: 10000 });
+  await expect(page.locator('.progress-text')).toContainText(/Wird aus iCloud geladen|Datei wird geladen/, { timeout: 10000 });
   await page.getByRole('button', { name: 'Überspringen' }).click();
   await expect(card(page, 'Geht')).toBeVisible();
   await expect(page.locator('#toast')).toContainText('übersprungen');
@@ -77,6 +77,9 @@ test('Darstellung: Listenansicht und Erscheinungsbild bleiben gespeichert', asyn
 test('Sicherung: nach dem Neuladen gilt sie nicht fälschlich als veraltet', async ({ page }) => {
   await library(page, ['Zeta.cbz', 'Alpha.cbz']);
   await openComic(page, 'Zeta');
+  await expect(page.locator('#reader .content img').first()).toBeVisible();
+  await page.keyboard.press('ArrowRight');       // nur ansehen speichert nichts
+  await expect(page.locator('.pos')).toHaveText(/^2/);
   await showBars(page);
   await page.getByRole('button', { name: 'Zurück zur Bibliothek' }).click();
   // Erst nur der Punkt an „Mehr“, die Hinweiszeile erst nach zwei Wochen ohne Sicherung

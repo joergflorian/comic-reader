@@ -1,5 +1,15 @@
 # Änderungen
 
+## 1.0.43 RC (2026-12-22)
+
+- Windows und Android: Texte passen zum Gerät; die Zurück-Taste schließt Fenster, Menüs und Auswahl; Rechtsklick öffnet das Menü am Comic; am PC merkt sich die App den Ordner; eigenes App-Symbol für Android
+- „Weiterlesen“ zeigt nach einem fertigen Band den nächsten als „Als Nächstes“; Seriennamen zweizeilig; Einzelhefte ohne Nummer unter „Einzelband“ mit vollem Namen
+- Nach dem Neustart bleiben die Cover farbig, „Ordner verbinden“ ist ein großer Knopf
+- Reader: oben Serie und Band; „Anpassen“ als eine Kachel; die erste Hilfe ist kurz; die Karte „Nächster Band“ ohne doppelten Knopf „Bibliothek“
+- Ein ungelesenes oder fertiges Comic nur anzusehen ändert den Lesestand nicht
+- Einlesen lässt sich abbrechen; Fehler beim Öffnen auf Deutsch mit „Erneut versuchen“; Meldung mit „Details“; „Abbrechen“ in Eingabefenstern; Hilfe besser lesbar; VoiceOver nennt den Lesestand
+- Behoben: „Sortieren“ wirkt auch auf Serien und Ordner; Bandnummer bei Zahlen im Titel; „Serie ändern“ zeigt alle Serien; „Als gelesen“ in der Auswahl mit „Rückgängig“
+
 ## 1.0.42 RC (2026-12-22)
 
 - Bibliothek neu aufgebaut: Titel, Suche und „Mehr“ oben, darunter Filter, „Zuklappen“, „Darstellung“ und „Auswählen“ mit Beschriftung. Serien stehen nebeneinander, zugeklappte Serien als Stapel; „Weiterlesen“ zeigt die drei zuletzt gelesenen Comics

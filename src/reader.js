@@ -3,7 +3,8 @@
 // Speicher: Es werden nur wenige Seiten gleichzeitig dekodiert gehalten (Safari auf dem iPad hat ein enges Limit).
 
 import { dlog, now, ms } from './debug.js';
-import { el } from './dom.js';
+import { el, backCloses } from './dom.js';
+import { APPLE } from './platform.js';
 import { icon } from './icons.js';
 
 const SETTINGS_KEY = 'cr.settings';
@@ -144,16 +145,10 @@ export class Reader {
       b.valueEl = valueEl;
       return b;
     };
-    this.fitBtns = {};
-    for (const k of Object.keys(FIT_SHORT)) {
-      this.fitBtns[k] = el('button', { type: 'button', onclick: () => this.setSetting('fit', k) }, FIT_SHORT[k]);
-    }
     this.tools = {
       grid: tile('layout-grid', 'Übersicht', () => this.openGrid()),
       chapters: tile('list', 'Kapitel', () => this.toggleSheet(!this.sheet.hidden ? false : true)),
-      fit: el('div', { class: 'tile fit', role: 'group', 'aria-label': 'Anpassen' }, icon('maximize'),
-        el('span', { class: 't-text' }, el('span', { class: 't-label' }, 'Anpassen'), el('span', { class: 't-seg' }, ...Object.values(this.fitBtns)))),
-      // Handy: Anpassen als einfache Kachel, die mit jedem Tipp zur nächsten Anpassung weiterschaltet (spart eine ganze Zeile)
+      // Anpassen: eine Kachel wie die anderen, jeder Tipp schaltet zur nächsten Anpassung weiter
       fitCycle: Object.assign(tile('maximize', 'Anpassen', () => { const ks = Object.keys(FIT_SHORT), i = ks.indexOf(this.settings.fit || 'fill'); this.setSetting('fit', ks[(i + 1) % ks.length]); }), { className: 'tile fit-cycle' }),
       spread: tile('book-open', 'Doppelseite', () => this.setSetting('spread', SPREAD_NEXT[this.settings.spread] || 'auto')),
       rtl: tile('arrow-left-right', 'Richtung', () => this.setSetting('rtl', !this.settings.rtl)),
@@ -191,7 +186,6 @@ export class Reader {
 
   refreshTools() {
     const s = this.settings, t = this.tools;
-    for (const [k, b] of Object.entries(this.fitBtns)) b.setAttribute('aria-pressed', String((s.fit || 'fill') === k));
     t.fitCycle.valueEl.textContent = FIT_SHORT[s.fit || 'fill'];
     t.spread.valueEl.textContent = SPREAD_LABEL[s.spread] || 'Auto';
     t.spread.setAttribute('aria-pressed', String(s.spread !== 'off'));
@@ -223,12 +217,12 @@ export class Reader {
     const ch = (this.comic && this.comic.chapters) || [];
     const i = this.chapterIndex();
     this.tools.chapters.valueEl.textContent = ch.length ? `${Math.max(i, 0) + 1} von ${ch.length}` : '';
-    this.titleSub.textContent = i >= 0 ? ch[i].title : '';
-    this.titleSub.hidden = i < 0;
+    this.titleSub.textContent = [this.volume, i >= 0 ? ch[i].title : ''].filter(Boolean).join(' · ');
+    this.titleSub.hidden = !this.titleSub.textContent;
   }
 
   // ------------------------------------------------------------------ Hilfe
-  showHelp() {
+  showHelp(short = false) {      // beim allerersten Lesen nur das Nötige, über „?“ alles
     this.hideEnd();                                   // die Karte "Nächster Band" schiene sonst durch die Hilfe
     const rtl = this.settings.rtl;
     const zone = (title, text) => el('div', { class: 'help-zone' }, el('strong', {}, title), el('span', {}, text));
@@ -240,13 +234,14 @@ export class Reader {
         zone(rtl ? 'Weiter' : 'Zurück', 'Tippen blättert'),
         zone('Mitte', 'Einmal tippen: Leisten ein oder aus. Doppelt tippen: zoomen.'),
         zone(rtl ? 'Zurück' : 'Weiter', 'Tippen blättert')),
-      el('div', { class: 'help-list' },
+      short ? el('p', { class: 'help-new' }, 'Auf der letzten Seite noch einmal tippen: der nächste Band. Alles Weitere unter „?“.') : el('div', { class: 'help-list' },
         el('h3', {}, 'Gesten'),
         item('arrow-left-right', 'Nach links oder rechts wischen blättert'),
         item('maximize-2', 'Doppelt tippen: Ganze Seite → Breite → 2,5× → zurück'),
         item('scaling', 'Zwei Finger zoomen, ein Finger verschiebt. Vergrößert scrollt Tippen am Rand erst weiter'),
         item('chevron-down', 'Lang nach unten wischen: zurück zur Bibliothek'),
         item('hash', 'Auf „12 / 48“ tippen: Seitenzahl eintippen und springen'),
+        item('chevron-right', 'Auf der letzten Seite noch einmal tippen: der nächste Band'),
         el('h3', {}, 'Untere Leiste'),
         hasGrid ? item('layout-grid', 'Übersicht: alle Seiten als Vorschaubilder') : null,
         item('list', 'Kapitel: Liste zum Springen'),
@@ -256,6 +251,8 @@ export class Reader {
         item('crop', 'Ränder: weiße oder schwarze Ränder abschneiden')),
       el('button', { class: 'btn primary', type: 'button' }, 'Verstanden'));
     this.help.hidden = false;
+    this.releaseHelp?.();
+    this.releaseHelp = backCloses(() => this.hideHelp());
     this.help.setAttribute('tabindex', '-1');
     this.help.focus({ preventScroll: true });
     this.setBars(false);
@@ -265,12 +262,15 @@ export class Reader {
   hideHelp() {
     if (this.help.hidden) return;
     this.help.hidden = true;
+    this.releaseHelp?.();
     try { localStorage.setItem(HELP_KEY, '1'); } catch { /* ignorieren */ }
   }
 
   /** Kapitelliste als Popover direkt über der Kapitel-Kachel. */
   toggleSheet(open) {
     this.sheet.hidden = !open;
+    this.releaseSheet?.();
+    this.releaseSheet = open ? backCloses(() => this.toggleSheet(false)) : null;
     if (!open) return;
     clearTimeout(this.barTimer);
     const chapters = this.comic.chapters || [];
@@ -296,7 +296,7 @@ export class Reader {
     this.blobCache.clear();
   }
 
-  async open(comic, { title = '', startPage = 0, prefs = {} } = {}) {
+  async open(comic, { title = '', volume = '', startPage = 0, prefs = {} } = {}) {
     this.clearCaches();
     this.closeGrid && this.closeGrid();
     clearTimeout(this.barTimer);
@@ -310,10 +310,11 @@ export class Reader {
     this.prefs = { ...prefs };
     this.settings = { ...this.defaults, ...this.prefs };
     this.titleMain.textContent = title;
+    this.volume = volume;
     this.slider.max = String(comic.pageCount);
     this.root.hidden = false;
     document.documentElement.classList.add('reading');     // Hintergrund hinter dem Reader schwarz (iOS: Streifen unter der Home-Leiste)
-    this.sheet.hidden = true;
+    this.toggleSheet(false);
     this.hideEnd();
     this.hideBack();
     this.wakeFailed = false;
@@ -323,7 +324,7 @@ export class Reader {
     this.refreshTools();
     await this.show(clamp(startPage, 0, comic.pageCount - 1));
     if (this.comic !== comic) return;                                   // inzwischen geschlossen oder ein anderer Band geöffnet
-    if (!localStorage.getItem(HELP_KEY)) this.showHelp();               // beim allerersten Lesen die Bedienung zeigen
+    if (!localStorage.getItem(HELP_KEY)) this.showHelp(true);               // beim allerersten Lesen die Bedienung zeigen
     else this.barTimer = setTimeout(() => this.setBars(false), 2500);
   }
 
@@ -333,6 +334,7 @@ export class Reader {
     this.comic = null;
     this.current = null;
     this.closeGrid && this.closeGrid();
+    this.toggleSheet(false);
     clearTimeout(this.barTimer);
     this.content.replaceChildren();
     this.clearCaches();
@@ -439,7 +441,7 @@ export class Reader {
     const hint = setTimeout(() => {                              // iCloud-Dateien werden beim ersten Zugriff erst geladen
       if (token !== this.token) return;
       hinted = true;
-      this.message.textContent = 'Wird geladen … bei Dateien aus iCloud kann das dauern.';
+      this.message.textContent = `Wird geladen … bei Dateien aus ${APPLE ? 'iCloud' : 'der Cloud'} kann das dauern.`;
       this.message.onclick = null;
       this.message.hidden = false;
     }, 3500);
@@ -645,12 +647,15 @@ export class Reader {
     const urls = new Map();
     const overlay = el('div', { class: 'grid-overlay' });
     let closed = false;
+    let release = () => {};
     const closeGrid = () => {
+      release();
       closed = true; queue.length = 0;
       io.disconnect(); for (const u of urls.values()) URL.revokeObjectURL(u); overlay.remove();
       if (this.closeGrid === closeGrid) this.closeGrid = null;
     };
     this.closeGrid = closeGrid;
+    release = backCloses(closeGrid);
     const list = el('div', { class: 'thumbs' });
     overlay.append(el('div', { class: 'grid-head' }, el('h2', {}, 'Seiten'), el('button', { class: 'btn', type: 'button', onclick: closeGrid }, 'Schließen')), list);
 
@@ -859,7 +864,7 @@ export class Reader {
     info.cover ? el('img', { src: info.cover, alt: '' }) : el('span', { class: 'nt-ph', 'aria-hidden': 'true' }),
     el('span', { class: 'nt-title' }, info.short || info.title),
     info.linked ? null : el('span', { class: 'nt-hint' }, 'nicht verbunden'));
-    t.replaceChildren(el('span', { class: 'nt-head' }, 'Nächster Band'), card, lib);
+    t.replaceChildren(el('span', { class: 'nt-head' }, 'Nächster Band'), card, ...(info.linked ? [] : [lib]));   // „Bibliothek“ steht schon oben links
     t.hidden = false;
   }
 

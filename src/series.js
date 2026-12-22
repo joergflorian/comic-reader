@@ -151,9 +151,11 @@ export function analyzeSeries(entries) {
   return { alias, canon, suggestions };
 }
 
-/** Bandnummer aus dem Dateinamen (erste Zahl, die kein Jahr ist), z. B. "Inferno #1" -> 1, "Hellboy 03 - Titel" -> 3. */
+/** Bandnummer aus dem Dateinamen: die erste Zahl hinter dem Seriennamen, die kein Jahr ist ("Orbit 9 01" -> 1, "Hellboy 03 - Titel" -> 3). */
 export function volumeNumber(fileName) {
-  const s = fileName.replace(/\.(cbz|cbr|zip|rar|pdf)$/i, '').replace(/\s*[([][^)\]]*[)\]]/g, ' ');
+  let s = fileName.replace(/\.(cbz|cbr|zip|rar|pdf)$/i, '').replace(/_/g, ' ').replace(/\s*[([][^)\]]*[)\]]/g, ' ').replace(/\s+/g, ' ').trim();
+  const series = seriesOf(fileName);
+  if (series.length < s.length && s.startsWith(series)) s = s.slice(series.length);      // Zahlen im Serientitel ("100 Bullets") zählen nicht
   for (const m of s.matchAll(/\d+(?:\.\d+)?/g)) {
     const n = parseFloat(m[0]);
     if (!(n >= 1900 && n <= 2100)) return n;

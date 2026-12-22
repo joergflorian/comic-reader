@@ -6,7 +6,7 @@
 npm test
 ```
 
-`npm test` führt erst die Logik-Tests (Node, ohne Browser) und dann die Browser-Tests (Playwright, WebKit) aus. Einzeln: `npm run test:unit` und `npm run test:e2e`. Beim ersten Mal auf einem neuen Rechner: `npm install` und `npx playwright install webkit`.
+`npm test` führt erst die Logik-Tests (Node, ohne Browser) und dann die Browser-Tests (Playwright) aus: iPad und iPhone in WebKit, Windows und Android im installierten Edge. Einzeln: `npm run test:unit` und `npm run test:e2e`. Beim ersten Mal auf einem neuen Rechner: `npm install` und `npx playwright install webkit`.
 
 Vor jeder Veröffentlichung muss `npm test` durchlaufen.
 
@@ -47,6 +47,8 @@ Die Testdateien (CBZ, CBR, PDF) werden beim Lauf erzeugt (`tests/fixtures.mjs`).
 8. Regal quer und hochkant: Serien nebeneinander, „Forts.“ stimmt, Drehen baut sauber um, Scrollen bleibt flüssig bei vielen Comics.
 9. Drei Punkte und lang drücken öffnen das Menü am Band, ohne das Comic zu öffnen.
 10. Letzte Seite: erst ein Tipp holt die Karte mit dem nächsten Band.
+11. Windows: Ordner wählen, Browser neu starten, Ordner ist wieder verbunden (oder ein Tipp auf „Ordner verbinden“ genügt); iCloud- oder OneDrive-Ordner mit nicht geladenen Dateien.
+12. Android: Ordner auf dem Gerät und auf der SD-Karte wählen; Zurück-Taste schließt erst Fenster, dann den Reader; App installieren, Symbol sieht rund nicht abgeschnitten aus.
 
 ## Noch nicht abgedeckt
 

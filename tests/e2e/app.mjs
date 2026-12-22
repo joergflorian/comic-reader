@@ -8,7 +8,9 @@ export { expect };
 export const test = base.extend({
   page: async ({ page }, use) => {
     const errors = [];
-    page.on('pageerror', e => errors.push(e.message));
+    // „Worker was terminated“ wirft pdf.js in seinem eigenen Worker, wenn ein nicht lesbares PDF wieder geschlossen wird
+    // (nur Edge/Chrome). Die App merkt davon nichts, es steht auch nicht in ihrem Protokoll.
+    page.on('pageerror', e => { if (e.message !== 'Worker was terminated') errors.push(e.message); });
     await page.addInitScript(() => { localStorage.setItem('cr.helpSeen', '1'); });
     await page.goto('/');
     await expect(page.locator('#version')).toContainText('Version', { timeout: 20000 });      // erster Start von WebKit ist unter Last langsam

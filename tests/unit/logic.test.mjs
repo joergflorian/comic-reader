@@ -92,3 +92,11 @@ test('RAR5: Datei wird gelesen, verschlüsselte Datei abgelehnt', async () => {
   assert.equal((await scanRar5(rar5(false))).entries[0].name, 'p1.png');
   await assert.rejects(scanRar5(rar5(true)), /Verschlüsselt/);
 });
+
+test('Bandnummer: Zahlen im Serientitel zählen nicht', () => {
+  assert.equal(volumeNumber('Orbit 9 01.cbz'), 1);
+  assert.equal(volumeNumber('100 Bullets 03 (2001) (Digital).cbr'), 3);
+  assert.equal(volumeNumber('X-Men 2099 05.cbz'), 5);
+  assert.equal(volumeNumber('Alpha 001-016.cbz'), 1);
+  assert.equal(volumeNumber('Inferno01.cbz'), 1);
+});

@@ -1,6 +1,6 @@
 # Comic Reader
 
-Ein Comic-Reader als **Web-App für das iPad** (Safari, „Zum Home-Bildschirm“). Er liest **CBZ, ZIP, CBR/RAR und PDF**, auch bei Dateien von 1–2 GB aus iCloud Drive, ohne sie zu kopieren: Es werden nur die Seiten gelesen, die gerade gebraucht werden.
+Ein Comic-Reader als **Web-App für das iPad** (Safari, „Zum Home-Bildschirm“), die auch auf Windows und Android läuft (Edge, Chrome). Er liest **CBZ, ZIP, CBR/RAR und PDF**, auch bei Dateien von 1–2 GB aus iCloud Drive, ohne sie zu kopieren: Es werden nur die Seiten gelesen, die gerade gebraucht werden.
 
 Live: <https://joergflorian.github.io/comic-reader/>
 
@@ -67,4 +67,4 @@ MIT, siehe [LICENSE](LICENSE). Die Bibliotheken in `vendor/` (zip.js, libarchive
 
 ## Tests
 
-`npm test` prüft die Logik (Node) und die App in WebKit als iPad und iPhone (Playwright). Beim ersten Mal: `npm install`, dann `npx playwright install webkit`. Was getestet wird und was nur am Gerät geht, steht in [docs/Testplan.md](docs/Testplan.md).
+`npm test` prüft die Logik (Node) und die App als iPad und iPhone (WebKit) sowie als Windows-PC und Android-Tablet (installiertes Edge). Beim ersten Mal: `npm install`, dann `npx playwright install webkit`. Was getestet wird und was nur am Gerät geht, steht in [docs/Testplan.md](docs/Testplan.md).

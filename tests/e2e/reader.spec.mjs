@@ -24,7 +24,7 @@ test('Letzte Seite bietet den nächsten Band an und öffnet ihn', async ({ page 
   const box = await page.locator('#reader .stage').boundingBox();
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await page.getByRole('button', { name: 'Weiter mit Alpha 02' }).click();
-  await expect(page.locator('#reader .title .main')).toHaveText('Alpha 02');
+  await expect(page.locator('#reader .title')).toHaveText(/Alpha\s*Band 2/);
 });
 
 test('Nächster Band: wer währenddessen zurückgeht, bleibt in der Bibliothek', async ({ page }) => {

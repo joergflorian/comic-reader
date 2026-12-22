@@ -5,7 +5,7 @@ const NAMES = ['Alpha 01.cbz', 'Alpha 02.cbz', 'Beta 01.cbz', 'Beta 02.cbz', 'Be
 test('Regal: Serien stehen nebeneinander, die Seite läuft nicht seitlich über', async ({ page, viewport }) => {
   if (viewport.width <= 700) { await page.evaluate(() => localStorage.setItem('cr.size', 'l')); await page.reload(); }   // Groß: zwei Spalten
   await library(page, NAMES);
-  await expect(page.locator('.group-title')).toHaveText([/Alpha.*2 Bände/, /Beta.*3 Bände/, 'Gamma']);
+  await expect(page.locator('.group-title')).toHaveText([/Alpha.*2 Bände/, /Beta.*3 Bände/, 'Einzelband']);
   await expect(card(page, 'Beta 02').locator('.card-label')).toHaveText('Band 2');
   if (viewport.width > 700) {      // iPad: alles in einer Reihe, iPhone: zwei Spalten
     const a = await card(page, 'Alpha 01').boundingBox(), b = await card(page, 'Beta 01').boundingBox();
@@ -88,7 +88,7 @@ test('Auswählen: Kopfzeilen und Stapel schalten um und wieder zurück, ohne das
   await expect(page.locator('.card.selected, .stack.selected')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Alpha 01: Menü' })).toBeVisible();
   await page.getByRole('button', { name: 'Alpha 01 öffnen', exact: true }).click();
-  await expect(page.locator('#reader .title .main')).toHaveText('Alpha 01');
+  await expect(page.locator('#reader .title')).toHaveText(/Alpha\s*Band 1/);
 });
 
 test('Zurückholen: zweimal schnell getippt bringt das Comic nur einmal zurück', async ({ page }) => {
@@ -114,7 +114,7 @@ test('Lang drücken: öffnet nur das Menü, der nächste Tipp öffnet das Comic'
   await expect(page.locator('#reader')).toBeHidden();
   await page.keyboard.press('Escape');
   await open.click();
-  await expect(page.locator('#reader .title .main')).toHaveText('Alpha 01');
+  await expect(page.locator('#reader .title')).toHaveText(/Alpha\s*Band 1/);
 });
 
 test('Menü: Markieren lässt sich zurücknehmen, die Seite bleibt erhalten', async ({ page }) => {
@@ -240,4 +240,49 @@ test('Gruppen aufräumen ohne Vorschläge: kein bildschirmfüllendes leeres Fens
   await page.getByRole('menuitem', { name: /Gruppen aufräumen/ }).click();
   const box = await page.getByRole('dialog', { name: 'Gruppen aufräumen' }).boundingBox();
   expect(box.height).toBeLessThan(viewport.height / 2);
+});
+
+test('Sortieren wirkt auch bei Gruppierung nach Serie', async ({ page }) => {
+  await library(page, NAMES);
+  const groups = page.locator('.group-title .name');
+  await expect(groups).toHaveText(['Alpha', 'Beta', 'Einzelband']);          // nichts gelesen: nach Namen
+  await openComic(page, 'Beta 02');
+  await expect(page.locator('#reader .content img').first()).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('.pos')).toHaveText(/^2/);
+  await page.getByRole('button', { name: 'Zurück zur Bibliothek' }).click({ force: true });
+  await expect(groups).toHaveText(['Beta', 'Alpha', 'Einzelband']);          // „Zuletzt gelesen“
+  await expect(page.locator('.card-label').first()).toContainText('Band 1');   // Bände bleiben nach Nummer
+  await page.locator('#viewBtn').click();
+  await page.getByRole('button', { name: /^Sortieren/ }).click();
+  await page.getByRole('button', { name: 'Name A–Z', exact: true }).click();
+  await expect(groups).toHaveText(['Alpha', 'Beta', 'Einzelband']);
+});
+
+test('Serie ändern: vorhandene Serien stehen sofort zur Wahl', async ({ page }) => {
+  await library(page, NAMES);
+  await page.getByRole('button', { name: 'Alpha 01: Menü' }).click();
+  await page.getByRole('menuitem', { name: /Serie ändern/ }).click();
+  const sheet = page.getByRole('dialog', { name: 'Serie ändern' });
+  await expect(sheet.locator('.choice')).toHaveText(['Beta', 'Gamma']);
+  await sheet.getByRole('textbox', { name: 'Name der Serie' }).fill('Bet');
+  await expect(sheet.locator('.choice')).toHaveText(['Beta']);
+});
+
+test('Auswahl „Als gelesen“ lässt sich zurücknehmen', async ({ page }) => {
+  await library(page, NAMES);
+  await openComic(page, 'Beta 02');
+  await expect(page.locator('#reader .content img').first()).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('.pos')).toHaveText(/^2/);
+  await page.getByRole('button', { name: 'Zurück zur Bibliothek' }).click({ force: true });
+  await expect(card(page, 'Beta 02').locator('.card-label')).toContainText('S. 2');
+  await page.getByRole('button', { name: 'Auswählen', exact: true }).click();
+  await page.locator('.sgroup', { hasText: 'Beta' }).getByRole('button', { name: 'Alle wählen' }).click();
+  await page.getByRole('button', { name: 'Als gelesen', exact: true }).click();
+  await expect(page.locator('#toast')).toContainText('3 Comics als gelesen markiert');
+  await expect(card(page, 'Beta 02').locator('.done')).toBeVisible();
+  await page.locator('#toast').getByRole('button', { name: 'Rückgängig' }).click();
+  await expect(card(page, 'Beta 02').locator('.card-label')).toContainText('S. 2');
+  await expect(page.locator('.done')).toHaveCount(0);
 });
