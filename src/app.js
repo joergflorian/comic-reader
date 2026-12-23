@@ -1707,7 +1707,7 @@ async function withSlowHint(verb, i, n, file, work) {
 }
 
 // Lesefehler, wenn die Datei nur in der Cloud liegt und nicht geladen werden kann
-const LOAD_TIP = APPLE ? 'In der Dateien-App den Ordner lange drücken → „Jetzt laden“.'
+const LOAD_TIP = APPLE ? 'In der Dateien-App den Ordner lange drücken → „Jetzt laden“ oder „Geladen behalten“.'
   : ANDROID ? 'Liegt sie vollständig auf dem Gerät?'
   : 'Im Explorer den Ordner rechts anklicken → „Immer auf diesem Gerät beibehalten“.';
 const ICLOUD_HINT = `Datei nicht geladen oder offline. ${LOAD_TIP}`;
@@ -2047,7 +2047,7 @@ function openFromLibrary(key) {
     if (CAN_REMEMBER) { chooseFolder(); return; }
     if (FOLDER_PICK) {                  // ein Ordner verbindet gleich alle Comics, nicht nur dieses
       const folder = localStorage.getItem('cr.folder');
-      toast(folder ? `Bitte den Ordner „${folder}“ wählen, dann sind alle verbunden.` : 'Bitte den Comic-Ordner wählen, dann sind alle verbunden.');
+      if (!APPLE) toast(folder ? `Bitte den Ordner „${folder}“ wählen, dann sind alle verbunden.` : 'Bitte den Comic-Ordner wählen, dann sind alle verbunden.');   // fürs iPad sagt es der Wartehinweis
       $('#folderPicker').click();
     } else {
       toast(`Bitte „${rec.name}“ auswählen.`);
@@ -2181,6 +2181,16 @@ for (const id of ['#picker', '#folderPicker']) {
     if (files.length) toast(`${files.length} Dateien erhalten, lese Liste …`, { sticky: true });
     handleFiles(files).catch(err => toast(String((err && err.message) || err), { error: true })).finally(() => { e.target.value = ''; });
   });
+}
+// iPadOS reicht die Auswahl erst weiter, wenn es die Dateien bereit hat. Liegen welche nur in iCloud, sieht die App bis dahin nichts:
+// deshalb steht der Hinweis schon beim Öffnen der Ordnerwahl da.
+if (APPLE) {
+  $('#folderPicker').addEventListener('click', () => {
+    const folder = localStorage.getItem('cr.folder');
+    toast(`Wähle ${folder ? `den Ordner „${folder}“` : 'deinen Comic-Ordner'}. Passiert danach lange nichts, liegen Dateien noch in iCloud: ${LOAD_TIP}`,
+      { sticky: true, action: { icon: 'x', label: 'Schließen', run: () => {} } });
+  });
+  $('#folderPicker').addEventListener('cancel', hideToast);
 }
 $('#backupPicker').addEventListener('change', async e => {
   const files = [...e.target.files];

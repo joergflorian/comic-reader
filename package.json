@@ -1,6 +1,6 @@
 {
   "name": "comicreader",
-  "version": "1.0.49-rc",
+  "version": "1.0.50-rc",
   "description": "Comic Reader als Web-App (PWA) für das iPad; Werkzeuge zum Umpacken von CBR in CBZ",
   "private": true,
   "scripts": {

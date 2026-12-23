@@ -131,3 +131,15 @@ test('Lange Listen im Blatt werden nicht abgeschnitten', async ({ page }) => {
   expect(await list.evaluate(e => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1);   // das Blatt scrollt, nicht die Liste
 });
 
+test('iPad: Beim Öffnen der Ordnerwahl steht der Hinweis auf iCloud, Abbrechen nimmt ihn weg', async ({ page }, info) => {
+  test.skip(!['ipad-quer', 'iphone'].includes(info.project.name), 'nur Apple');
+  await library(page);
+  await page.reload();
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('#infobar').getByRole('button', { name: 'Ordner verbinden' }).click();
+  await chooser;
+  await expect(page.locator('#toast')).toContainText('liegen Dateien noch in iCloud');
+  await page.locator('#folderPicker').dispatchEvent('cancel');
+  await expect(page.locator('#toast')).toBeHidden();
+});
+

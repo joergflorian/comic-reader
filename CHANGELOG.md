@@ -1,5 +1,9 @@
 # Änderungen
 
+## 1.0.50 RC (2026-12-23)
+
+- iPad und iPhone: Schon beim Öffnen der Ordnerwahl steht ein Hinweis, was zu tun ist, wenn Dateien noch in iCloud liegen
+
 ## 1.0.49 RC (2026-12-23)
 
 - Hinweiszeile: „Welche?“ listet die Comics ohne Datei; einzeln oder alle aus der Bibliothek entfernen
