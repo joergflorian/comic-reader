@@ -4,6 +4,7 @@ import { seriesOf, seriesKey, analyzeSeries, volumeNumber } from '../../src/seri
 import { matchRenames, MIN_RENAME_SIZE } from '../../src/rename.js';
 import { buildBackup, fingerprint, parseBackup, mergeBackup } from '../../src/backup.js';
 import { scanRar5, buildMiniRar, UnsupportedRarError } from '../../src/rar5.js';
+import { bucketOf, whenText, historyGroups, samplePages } from '../../src/history.js';
 import { rar4, png } from '../fixtures.mjs';
 
 const comic = (name, extra = {}) => ({ key: `${name}|100`, name, size: 100, title: name, format: 'cbz', pages: 10, page: 0, lastRead: 0, added: 1, ...extra });
@@ -99,4 +100,27 @@ test('Bandnummer: Zahlen im Serientitel zählen nicht', () => {
   assert.equal(volumeNumber('X-Men 2099 05.cbz'), 5);
   assert.equal(volumeNumber('Alpha 001-016.cbz'), 1);
   assert.equal(volumeNumber('Inferno01.cbz'), 1);
+});
+
+test('Verlauf: Überschriften nach Zeit, neueste zuerst, nur Abgehaktes am Ende', () => {
+  const now = new Date(2026, 11, 23, 20, 0).getTime(), at = (y, m, d, h = 12) => new Date(y, m, d, h).getTime();
+  assert.equal(bucketOf(at(2026, 11, 23, 1), now), 'Heute');
+  assert.equal(bucketOf(at(2026, 11, 22, 23), now), 'Diese Woche');
+  assert.equal(bucketOf(at(2026, 10, 30), now), 'November');
+  assert.equal(bucketOf(at(2025, 10, 30), now), 'November 2025');
+  assert.equal(whenText(at(2026, 11, 22), now), 'gestern');
+  assert.equal(whenText(at(2026, 11, 20), now), 'Sonntag');
+  assert.equal(whenText(at(2026, 10, 30), now), '30.11.');
+  const list = [comic('alt', { lastRead: at(2026, 10, 30) }), comic('haken', { lastRead: at(2026, 11, 23), marked: true }),
+    comic('neu', { lastRead: at(2026, 11, 23, 19) }), comic('frueher', { lastRead: at(2026, 11, 23, 8) })];
+  assert.deepEqual(historyGroups(list, now).map(([t, items]) => [t, items.map(c => c.name)]),
+    [['Heute', ['neu', 'frueher']], ['November', ['alt']], ['Nur abgehakt', ['haken']]]);
+});
+
+test('Verlauf: Vorschauseiten über das ganze Heft verteilt', () => {
+  assert.deepEqual(samplePages(3), [0, 1, 2]);
+  const pages = samplePages(48);
+  assert.equal(pages.length, 12);
+  assert.equal(new Set(pages).size, 12);
+  assert.deepEqual([pages[0], pages.at(-1)], [0, 47]);
 });

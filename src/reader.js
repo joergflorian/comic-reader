@@ -735,20 +735,7 @@ export class Reader {
     this.scrubCache.clear();
   }
 
-  async thumb(i, w = 220) {
-    const blob = await this.comic.getPage(i);
-    let bmp;
-    try { bmp = await createImageBitmap(blob, { resizeWidth: w, resizeQuality: 'medium' }); }
-    catch { bmp = await createImageBitmap(blob); }
-    const h = Math.max(1, Math.round(bmp.height * w / bmp.width));
-    const canvas = document.createElement('canvas');
-    canvas.width = w; canvas.height = h;
-    canvas.getContext('2d').drawImage(bmp, 0, 0, w, h);
-    if (bmp.close) bmp.close();
-    const out = await new Promise((res, rej) => canvas.toBlob(b => b ? res(b) : rej(new Error('Miniatur')), 'image/jpeg', 0.7));
-    canvas.width = canvas.height = 0;                       // Speicher des Canvas sofort freigeben (Safari räumt sonst spät)
-    return URL.createObjectURL(out);
-  }
+  thumb(i, w = 220) { return pageThumb(this.comic, i, w); }
 
   applyDirection() { this.slider.style.direction = this.settings.rtl ? 'rtl' : 'ltr'; }
 
@@ -1025,4 +1012,20 @@ export class Reader {
       e.deltaY > 0 ? this.next() : this.prev();
     }
   }
+}
+
+/** Seite eines geöffneten Comics als kleines Bild (URL; der Aufrufer gibt sie wieder frei). */
+export async function pageThumb(comic, i, w = 220) {
+  const blob = await comic.getPage(i);
+  let bmp;
+  try { bmp = await createImageBitmap(blob, { resizeWidth: w, resizeQuality: 'medium' }); }
+  catch { bmp = await createImageBitmap(blob); }
+  const h = Math.max(1, Math.round(bmp.height * w / bmp.width));
+  const canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  canvas.getContext('2d').drawImage(bmp, 0, 0, w, h);
+  if (bmp.close) bmp.close();
+  const out = await new Promise((res, rej) => canvas.toBlob(b => b ? res(b) : rej(new Error('Miniatur')), 'image/jpeg', 0.7));
+  canvas.width = canvas.height = 0;                       // Speicher des Canvas sofort freigeben (Safari räumt sonst spät)
+  return URL.createObjectURL(out);
 }

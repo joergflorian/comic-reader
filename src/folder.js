@@ -44,3 +44,18 @@ export async function folderFiles(dir, unreadable = [], prefix = dir.name) {
   }
   return files;
 }
+
+/** Darf die App in den Ordner schreiben? Fragt den Browser, deshalb nur direkt nach einem Tipp aufrufen. */
+export async function folderWritable(handle) {
+  const options = { mode: 'readwrite' };
+  if (await handle.queryPermission(options) === 'granted') return true;
+  return await handle.requestPermission(options) === 'granted';
+}
+
+/** Löscht eine Datei endgültig. `parts` ist der Weg unterhalb des Ordners, `same` prüft, ob dort noch dieselbe Datei liegt. */
+export async function removeFile(dir, parts, same) {
+  for (const name of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(name);
+  const name = parts[parts.length - 1];
+  if (!same(await (await dir.getFileHandle(name)).getFile())) throw new Error('Die Datei hat sich geändert. Ordner neu verbinden.');
+  await dir.removeEntry(name);
+}

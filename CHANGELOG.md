@@ -1,5 +1,13 @@
 # Änderungen
 
+## 1.0.47 RC (2026-12-23)
+
+- „Gelesen“ ist jetzt ein Verlauf nach Datum; Antippen klappt 12 Seiten auf, eine Seite antippen liest ab dort, ohne den Lesestand zu ändern; „Nochmal lesen“ beginnt von vorn
+- Windows: „Datei löschen“ entfernt das Comic endgültig aus dem gemerkten Ordner (mit Rückfrage)
+- iPad, iPhone und Android: Comics „zum Löschen vormerken“; die Liste steht unter „Mehr“, fehlende Dateien verschwinden beim nächsten Ordner-Wählen
+- iPad und iPhone: „Mit Kurzbefehl löschen“ übergibt die Vormerkungen an den Kurzbefehl „Comic-Papierkorb“, der in der App zum Installieren liegt
+- Das Protokoll hält fest, wie lange die Seitenvorschau braucht
+
 ## 1.0.46 RC (2026-12-22)
 
 - Windows: „Sicherung speichern“ öffnet „Speichern unter“ und startet im Comic-Ordner; scheitert das Fenster, wird die Datei heruntergeladen

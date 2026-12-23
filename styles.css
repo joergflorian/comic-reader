@@ -712,3 +712,35 @@ div.group-title { cursor: default; }
   .removed-row { flex-direction: column; align-items: stretch; }
   .removed-row .btn { justify-content: center; }
 }
+
+/* Verlauf (Filter „Gelesen“): Überschriften nach Zeit, Cover in voller Farbe, Seiten zum Aufklappen */
+.history-head { margin: 14px 2px 0; font-size: 17px; }
+.card-when { font-size: 12px; color: var(--muted); }
+.card-when:empty { display: none; }
+.history .done { display: none; }
+.history .card.read .cover img { opacity: 1; filter: none; }
+.library.none-linked .history .card.offline .cover img, .history .card.offline .cover img { opacity: 1; }
+.shelfgrid.history .card-text { justify-content: flex-start; margin-top: 4px; }
+.shelfgrid.history .card-label { color: var(--text); }
+.list .card-when { font-size: 12px; }
+.history .card-open[aria-expanded=true] .cover { outline: 4px solid var(--accent); outline-offset: -4px; }
+.strip { grid-column: 1 / -1; min-width: 0; margin: 0 calc(-1 * var(--pad)); padding: 12px 12px 14px; border-radius: 14px; background: var(--panel); }
+.strip-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 10px; }
+.strip-title { flex: 1 1 200px; min-width: 0; word-break: break-word; }
+.strip-title strong { margin-right: 10px; }
+.strip-title span { font-size: 13px; }
+.strip-pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(80px, 1fr)); gap: 10px; }
+.strip-page { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 0; border: 0; background: none; color: var(--muted); font-size: 12px; text-align: center; cursor: pointer; }
+.strip-img { display: block; width: 100%; aspect-ratio: 5 / 7; border-radius: 8px; overflow: hidden; background: var(--surface-2); }
+.strip-img img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.strip-note { margin: 4px 0 0; font-size: 14px; }
+.strip-note .btn { margin-left: 8px; }
+@media (max-width: 700px) { .strip-pages { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; } }
+
+/* Zum Löschen vorgemerkt (bzw. Löschen bestätigen) */
+.done.trash { background: var(--danger); color: var(--bg); }
+.history .done.trash { display: grid; }
+#libSheet .btn.with-icon { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+/* Handy: fünf Aktionen und „Fertig“ bleiben in zwei Zeilen */
+@media (max-width: 700px) { .lib-tools .selbar .tool-text { padding: 0 4px; gap: 4px; font-size: 14px; } .lib-tools .selbar .tool-text .icon { width: 18px; height: 18px; } }
+a.btn.with-icon { text-decoration: none; min-height: 44px; }

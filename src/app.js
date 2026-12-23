@@ -6,14 +6,15 @@
 
 import { openComic, UnsupportedComicError } from './archive.js';
 import { allComics, putComic, deleteComic, fileKey, requestPersistence } from './db.js';
-import { Reader } from './reader.js';
+import { Reader, pageThumb } from './reader.js';
+import { historyGroups, whenText, pageStrip } from './history.js';
 import { matchRenames } from './rename.js';
 import { VERSION_TEXT } from './version.js';
 import { dlog, now, ms, getLog, logStats, clearLog, debugOn, sessionId } from './debug.js';
 import { seriesOf, seriesKey, analyzeSeries, volumeNumber } from './series.js';
 import { el, backCloses } from './dom.js';
 import { APPLE, ANDROID, CAN_REMEMBER } from './platform.js';
-import { savedFolder, saveFolder, folderAccess, folderFiles } from './folder.js';
+import { savedFolder, saveFolder, folderAccess, folderFiles, folderWritable, removeFile } from './folder.js';
 import { icon } from './icons.js';
 import { BACKUP_NAME, BACKUP_RE, buildBackup, fingerprint, parseBackup, mergeBackup } from './backup.js';
 
@@ -190,7 +191,7 @@ function setModal(box) {
 }
 
 const TALL_SHEETS = new Set(['Hilfe', 'Protokoll', 'Gruppen aufräumen']);   // nutzen fast die ganze Höhe
-const CANCEL_SHEETS = new Set(['Serie ändern']);                            // mit Eingabe: Schließen verwirft sie
+const CANCEL_SHEETS = new Set(['Serie ändern', 'Datei löschen']);                            // mit Eingabe oder Rückfrage: Schließen verwirft sie
 function openSheet(title, ...nodes) {
   const sh = $('#libSheet');
   sh.classList.toggle('tall', TALL_SHEETS.has(title));
@@ -357,6 +358,7 @@ function readingList() {
 const hidingRead = () => state.readMode === 'hide' && state.filter !== 'read' && !state.query.trim();
 
 function render() {
+  if (strip && (!inHistory() || !visibleComics().some(c => c.key === strip.key))) closeStrip();
   rebuildSeries();
   countSeries();
   $('#library').dataset.size = state.size;
@@ -375,11 +377,12 @@ function render() {
     grid.replaceChildren(hiddenN ? el('p', { class: 'muted none' }, 'Alles gelesen. ', showAll)
       : el('p', { class: 'muted none' }, 'Keine Comics in dieser Ansicht. ', el('button', { class: 'btn', type: 'button', onclick: resetView }, 'Suche und Filter zurücksetzen')));
   } else {
-    const groups = isGrouped() ? groupComics(full, state.group)
+    const groups = !inHistory() && isGrouped() ? groupComics(full, state.group)
       .map(([name, items]) => makeGroup(name, items, hide ? items.filter(c => !isRead(c)) : items))
       .filter(g => g.visible.length) : null;
     let body;
-    if (state.view === 'list') {
+    if (inHistory()) body = historyView(list, lastCols);
+    else if (state.view === 'list') {
       body = groups
         ? groups.map(g => el('section', { class: 'group' }, groupHeader(g.name, g.visible, g.key, { all: g.all }), collapsed.has(g.key) ? null : listOf(g.visible)))
         : [listOf(list)];
@@ -401,6 +404,58 @@ function resetView() {
   state.filter = 'all';
   localStorage.setItem('cr.filter', 'all');
   render();
+}
+
+// ---------------------------------------------------------------- Verlauf (Filter „Gelesen“)
+const inHistory = () => state.filter === 'read';
+let strip = null;                                    // aufgeklappte Seiten: { key, linked, el, dispose }
+
+function closeStrip() {
+  if (strip && strip.dispose) strip.dispose();
+  strip = null;
+}
+
+function toggleStrip(c) {
+  const same = strip && strip.key === c.key;
+  closeStrip();
+  if (!same) strip = { key: c.key };
+  render();
+  if (strip) strip.el.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+
+/** Der Streifen bleibt beim Neuaufbau stehen; neu gebaut wird er nur, wenn das Comic inzwischen verbunden ist. */
+function stripFor(c) {
+  const linked = handles.has(c.key);
+  if (strip.el && strip.linked === linked) return strip.el;
+  if (strip.dispose) strip.dispose();
+  const t = readerTitle(c);
+  Object.assign(strip, { linked }, pageStrip({
+    name: t.volume ? `${t.title}, ${t.volume}` : t.title,
+    info: `${c.marked ? 'abgehakt' : `fertig ${whenText(c.lastRead)}`}, ${c.pages} Seiten`,
+    total: c.pages,
+    open: linked ? () => openComic(handles.get(c.key), { index: c.index }) : null,
+    thumb: pageThumb,
+    onPage: page => startReading(c, page),            // richtig lesen, ohne den Lesestand zu ändern
+    onAgain: () => openFromLibrary(c.key),
+    onClose: () => toggleStrip(c),
+    onConnect: () => connect('Verlauf'),
+  }));
+  return strip.el;
+}
+
+/** Überschriften nach Zeit, darunter Raster oder Liste; die Seiten klappen unter der Reihe des Comics auf. */
+function historyView(list, cols) {
+  return historyGroups(list).flatMap(([title, items]) => {
+    const rows = state.view === 'list';
+    const cells = items.map(c => {
+      const t = readerTitle(c);
+      return card(c, t.volume ? `${t.title}, ${t.volume.replace(' ', '\u00a0')}` : t.title, c.marked ? '' : whenText(c.lastRead));
+    });
+    const at = strip ? items.findIndex(c => c.key === strip.key) : -1;
+    if (at >= 0) cells.splice(rows ? at + 1 : Math.min(items.length, (Math.floor(at / cols) + 1) * cols), 0, stripFor(items[at]));
+    return [el('h2', { class: 'history-head' }, title),
+      el('div', { class: (rows ? 'list' : 'shelfgrid') + ' history', style: rows ? null : `--cols:${cols}` }, ...cells)];
+  });
 }
 
 // ---------------------------------------------------------------- Regal: Serien nebeneinander in einem Raster
@@ -618,6 +673,7 @@ function buildCard(c) {
   const node = { img: null, src: null, mark: null, kind: '', bar: null, text: '' };
   const menu = el('button', { class: 'card-menu', type: 'button', onclick: () => openCardMenu(c, menu) }, icon('ellipsis'));
   const open = el('button', { class: 'card-open', type: 'button' });
+  const when = el('div', { class: 'card-when' });      // nur im Verlauf gefüllt
   // Lange drücken öffnet das Menü, kurzes Tippen öffnet das Comic
   let lpTimer = null, lpFired = false, sx = 0, sy = 0;
   const cancelLp = () => clearTimeout(lpTimer);
@@ -639,14 +695,15 @@ function buildCard(c) {
   open.addEventListener('click', () => {
     if (lpFired) { lpFired = false; return; }
     if (state.select) { selected.has(c.key) ? selected.delete(c.key) : selected.add(c.key); selectionChanged([c]); return; }
-    openFromLibrary(c.key);
+    if (inHistory()) toggleStrip(c);
+    else openFromLibrary(c.key);
   });
   const cover = el('div', { class: 'cover' });
   const label = el('div', { class: 'card-label' }), title = el('div', { class: 'card-title' }), meta = el('div', { class: 'card-meta' }), extra = el('div', { class: 'card-extra' });
-  open.append(cover, el('div', { class: 'card-text' }, label, title, meta, extra));
+  open.append(cover, el('div', { class: 'card-text' }, label, when, title, meta, extra));
   const status = el('span', { id: `card-state-${++cardCount}`, hidden: '' });
   open.setAttribute('aria-describedby', status.id);
-  return Object.assign(node, { li: el('div', {}, open, menu, status), open, menu, cover, label, title, meta, extra, status });
+  return Object.assign(node, { li: el('div', {}, open, menu, status), open, menu, cover, label, when, title, meta, extra, status });
 }
 
 const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
@@ -655,10 +712,14 @@ function updateCard(node, c) {
   const sel = state.select && selected.has(c.key);
   node.li.className = 'card' + (handles.has(c.key) ? '' : ' offline') + (sel ? ' selected' : '') + (state.readMode === 'dim' && isRead(c) ? ' read' : '');
   node.li.setAttribute('data-key', c.key);
-  node.open.setAttribute('aria-label', `${c.title} ${state.select ? 'auswählen' : 'öffnen'}`);
+  const unfolds = inHistory() && !state.select;
+  node.open.setAttribute('aria-label', unfolds ? `${c.title}: Seiten zeigen` : `${c.title} ${state.select ? 'auswählen' : 'öffnen'}`);
+  if (unfolds) node.open.setAttribute('aria-expanded', String(!!strip && strip.key === c.key));
+  else node.open.removeAttribute('aria-expanded');
+  setText(node.when, node.whenText);
   node.menu.setAttribute('aria-label', `${c.title}: Menü`);
   node.menu.hidden = state.select;
-  setText(node.status, [isRead(c) ? 'Gelesen' : c.lastRead ? `Seite ${c.page + 1} von ${c.pages}` : c.isNew ? 'Neu' : '', handles.has(c.key) ? '' : 'nicht verbunden'].filter(Boolean).join(', '));
+  setText(node.status, [isRead(c) ? 'Gelesen' : c.lastRead ? `Seite ${c.page + 1} von ${c.pages}` : c.isNew ? 'Neu' : '', c.trash ? 'zum Löschen vorgemerkt' : '', handles.has(c.key) ? '' : 'nicht verbunden'].filter(Boolean).join(', '));
 
   if (node.src !== c.coverData) {
     if (node.img) node.img.remove();
@@ -672,11 +733,12 @@ function updateCard(node, c) {
     if (!node.bar) { node.bar = el('div', { class: 'progress' }, el('i')); node.cover.append(node.bar); }
     node.bar.firstChild.style.width = pct + '%';
   }
-  const kind = state.select ? (sel ? 'on' : 'check') : isRead(c) ? 'done' : c.isNew && !c.lastRead ? 'new' : '';
+  const kind = state.select ? (sel ? 'on' : 'check') : c.trash ? 'trash' : isRead(c) ? 'done' : c.isNew && !c.lastRead ? 'new' : '';
   if (kind !== node.kind) {
     if (node.mark) node.mark.remove();
     node.mark = kind === 'done' ? el('span', { class: 'done', role: 'img', 'aria-label': 'Gelesen' }, icon('check-check'))
       : kind === 'new' ? el('span', { class: 'new-badge' }, 'Neu')
+      : kind === 'trash' ? el('span', { class: 'done trash', role: 'img', 'aria-label': 'Zum Löschen vorgemerkt' }, icon('trash-2'))
       : kind ? el('span', { class: 'check' + (sel ? ' on' : ''), 'aria-hidden': 'true' }, sel ? icon('check-check') : null) : null;
     if (node.mark) node.cover.append(node.mark);
     node.kind = kind;
@@ -688,10 +750,11 @@ function updateCard(node, c) {
 }
 
 /** Die Karte eines Comics; label ist die kurze Zeile unter dem Cover im Raster. */
-function card(c, label = '') {
+function card(c, label = '', when = '') {
   let node = cardNodes.get(c);
   if (!node) { node = buildCard(c); cardNodes.set(c, node); }
   node.text = label;
+  node.whenText = when;
   updateCard(node, c);
   return node.li;
 }
@@ -709,6 +772,8 @@ function openCardMenu(c, anchor) {
     mitem('tag', 'Serie ändern', run(() => openSeriesSheet([c])), seriesName(c)),
     el('div', { class: 'msep' }),
     mitem('x', 'Aus Bibliothek entfernen', run(() => removeComics([c])), '', 'danger'),
+    canDelete(c) ? mitem('trash-2', 'Datei löschen …', run(() => askDelete([c])), '', 'danger') : null,
+    !CAN_REMEMBER ? mitem('trash-2', c.trash ? 'Vormerkung zum Löschen aufheben' : 'Zum Löschen vormerken', run(() => setTrash([c], !c.trash))) : null,
   ], c.title);
 }
 
@@ -969,7 +1034,7 @@ function renderHeader() {
   $('#top').hidden = !comics.length;                       // leere Bibliothek: nichts zu filtern, ordnen oder suchen
   $('.lib-search').hidden = !comics.length;
   // Alle Gruppen ein- oder ausklappen, nur bei Gruppierung
-  const fold = $('#foldBtn'), keys = groupKeys();
+  const fold = $('#foldBtn'), keys = inHistory() ? [] : groupKeys();
   fold.hidden = !keys.length;
   if (keys.length) {
     const anyOpen = keys.some(k => !collapsed.has(k)), word = anyOpen ? 'Zuklappen' : 'Aufklappen';
@@ -1144,6 +1209,7 @@ function openGearPop(anchor = $('#settingsBtn')) {
     el('div', { class: 'msep' }),
     mitem('download', 'Sicherung speichern', () => { closeLpop(); exportBackup(); }, backupAge()),
     mitem('upload', 'Sicherung einspielen', () => { closeLpop(); $('#backupPicker').click(); }),
+    trashList().length ? mitem('trash-2', 'Zum Löschen vorgemerkt', () => { closeLpop(); openTrash(); }, String(trashList().length)) : null,
     getRemoved().length ? mitem('eye-off', 'Entfernte Comics', () => { closeLpop(); openRemoved(); }, String(getRemoved().length)) : null,
     el('div', { class: 'msep' }),
     mitem('circle-question-mark', 'Hilfe', () => { closeLpop(); openHelp(); }),
@@ -1173,6 +1239,7 @@ function renderSelbar() {
     act('rotate-ccw', 'Als ungelesen', () => bulkRead(false)),
     act('tag', 'Serie', () => openSeriesSheet(comics.filter(c => selected.has(c.key)), endSelect)),
     act('x', 'Entfernen', bulkRemove, 'danger'),
+    CAN_REMEMBER ? act('trash-2', 'Datei löschen', bulkDelete, 'danger') : act('trash-2', 'Vormerken', bulkTrash),
     el('button', { class: 'tool-text primary', type: 'button', onclick: endSelect }, icon('circle-check'), 'Fertig'));
 }
 function startSelect() { state.select = true; selected.clear(); closeSheet(); closeLpop(); selectModeChanged(); }
@@ -1190,6 +1257,124 @@ async function bulkRemove() {
   state.select = false;
   selected.clear();
   await removeComics(list);
+}
+
+// ---------------------------------------------------------------- Dateien löschen
+// Am PC löscht die App selbst (gemerkter Ordner). iPad, iPhone und Android geben einer Web-App kein Schreibrecht:
+// dort merkt man vor, löscht im Dateimanager, und beim nächsten Ordner-Wählen verschwindet, was fehlt.
+
+/** Weg der Datei unterhalb des gemerkten Ordners, oder null. */
+function pathInFolder(c) {
+  const file = handles.get(c.key), path = (file && file.webkitRelativePath) || '';
+  return savedDir && path.startsWith(savedDir.name + '/') ? path.split('/').slice(1) : null;
+}
+const canDelete = c => CAN_REMEMBER && !!pathInFolder(c);
+
+function askDelete(list) {
+  const one = list.length === 1;
+  openSheet('Datei löschen',
+    el('p', {}, `${one ? 'Diese Datei wird' : `Diese ${list.length} Dateien werden`} endgültig aus dem Ordner „${savedDir.name}“ gelöscht. ${one ? 'Sie kommt' : 'Sie kommen'} nicht in den Papierkorb, „Rückgängig“ gibt es nicht.`),
+    el('div', { class: 'chapters' }, ...list.map(c => el('div', { class: 'removed-row' },
+      el('span', { class: 'removed-text' }, el('strong', {}, c.name), el('span', { class: 'muted small' }, pathInFolder(c).slice(0, -1).join(' › ') || savedDir.name))))),
+    el('button', { class: 'btn danger with-icon', type: 'button', onclick: () => deleteFiles(list) }, icon('trash-2'), 'Endgültig löschen'));
+}
+
+async function deleteFiles(list) {                          // synchron aus einem Tippen starten (Schreibrecht braucht eine Geste)
+  const dir = savedDir;
+  const granted = await folderWritable(dir).catch(() => false);
+  closeSheet();
+  if (!granted) { toast('Ohne Schreibrecht kann die App nichts löschen.', { error: true }); return; }
+  const gone = [], failed = [];
+  for (const c of list) {
+    try {
+      const parts = pathInFolder(c);
+      if (!parts) throw new Error('nicht verbunden');
+      await removeFile(dir, parts, file => fileKey(file) === c.key);
+      gone.push(c);
+      handles.delete(c.key);
+      await deleteComic(c.key).catch(dbFail);
+      dlog(`Datei gelöscht: ${parts.join('/')}`);
+    } catch (e) {
+      failed.push(c);
+      dlog(`Löschen ging nicht: ${c.name}: ${(e && e.message) || e}`, 'warn');
+    }
+  }
+  const keys = new Set(gone.map(c => c.key));
+  comics = comics.filter(c => !keys.has(c.key));
+  if (state.select) endSelect();
+  render();
+  const what = gone.length === 1 ? `„${shortTitle(gone[0].title)}“` : comicsN(gone.length);
+  if (failed.length) toast(`${gone.length ? `${what} gelöscht. ` : ''}${failed.length === 1 ? `„${shortTitle(failed[0].title)}“` : comicsN(failed.length)} ließ sich nicht löschen. Näheres im Protokoll.`, { error: true, sticky: true });
+  else if (gone.length) toast(`${what} gelöscht.`);
+}
+
+function bulkDelete() {
+  const list = comics.filter(c => selected.has(c.key));
+  const can = list.filter(canDelete);
+  if (!can.length) { toast('Keine der gewählten Dateien ist verbunden. Erst den Ordner verbinden.', { error: true }); return; }
+  askDelete(can);
+}
+
+async function setTrash(list, on) {
+  for (const c of list) { if (on) c.trash = true; else delete c.trash; }
+  await Promise.all(list.map(c => putComic(c).catch(dbFail)));
+  render();
+  if (!on) return;
+  toast(`${list.length === 1 ? `„${shortTitle(list[0].title)}“` : comicsN(list.length)} zum Löschen vorgemerkt. Die Liste steht unter „Mehr“.`,
+    { action: { icon: 'undo-2', label: 'Rückgängig', run: () => setTrash(list, false) } });
+}
+
+async function bulkTrash() {
+  const list = comics.filter(c => selected.has(c.key));
+  if (!list.length) return;
+  endSelect();
+  await setTrash(list, true);
+}
+
+const trashList = () => comics.filter(c => c.trash).sort((a, b) => collator.compare(`${a.folder || ''}/${a.name}`, `${b.folder || ''}/${b.name}`));
+
+// iPad und iPhone: Ein selbst angelegter Kurzbefehl darf, was die Web-App nicht darf. Er bekommt je Zeile einen Pfad im Comic-Ordner.
+const SHORTCUT = 'Comic-Papierkorb';      // ohne Umlaut: aus einem Dateinamen übernimmt macOS „ö“ zerlegt, der Aufruf findet es dann nicht
+function folderPath(c) {
+  const file = handles.get(c.key), rel = (file && file.webkitRelativePath) || '';
+  if (rel) return rel.split('/').slice(1).join('/');
+  const root = localStorage.getItem('cr.folder');          // ohne Unterordner steht im Datensatz der Ordner selbst
+  return c.folder && c.folder !== root ? `${c.folder.split(' › ').join('/')}/${c.name}` : c.name;
+}
+const shortcutUrl = list => `shortcuts://run-shortcut?name=${encodeURIComponent(SHORTCUT)}&input=text&text=${encodeURIComponent(list.map(folderPath).join('\n'))}`;
+
+// Die Datei ist auf einem Mac signiert (tools/kurzbefehl.py), sonst nimmt iPadOS sie nicht an.
+const shortcutInstall = () => [
+  el('a', { class: 'btn with-icon', href: 'kurzbefehl/comics-loeschen.shortcut', download: `${SHORTCUT}.shortcut` }, icon('download'), 'Kurzbefehl installieren'),
+  el('p', { class: 'muted small' }, 'Installieren nur einmal: die geladene Datei öffnen und „Kurzbefehl hinzufügen“ antippen. Beim Löschen fragt er zuerst nach dem Ordner, wähle deinen Comic-Ordner. Probiere ihn zuerst mit der Kopie eines Comics.'),
+];
+
+function openTrash() {
+  const list = trashList();
+  const where = APPLE ? 'in der Dateien-App' : 'im Dateimanager';
+  const text = () => list.map(c => `${c.folder ? c.folder + ' › ' : ''}${c.name}`).join('\n');
+  openSheet('Zum Löschen vorgemerkt',
+    el('p', { class: 'muted small' }, list.length
+      ? `Die App darf hier keine Dateien löschen. Lösche sie ${APPLE ? 'mit dem Kurzbefehl oder ' : ''}${where} und wähle dann den Ordner erneut: Was dort fehlt, verschwindet auch aus der Bibliothek.`
+      : 'Nichts vorgemerkt.'),
+    APPLE && list.length ? el('a', { class: 'btn primary with-icon', href: shortcutUrl(list) }, icon('trash-2'), 'Mit Kurzbefehl löschen') : null,
+    ...(APPLE && list.length ? shortcutInstall() : []),
+    list.length ? el('div', { class: 'chapters' }, ...list.map(c => el('div', { class: 'removed-row' },
+      el('span', { class: 'removed-text' }, el('strong', {}, c.name), el('span', { class: 'muted small' }, c.folder || localStorage.getItem('cr.folder') || '')),
+      el('button', { class: 'btn', type: 'button', onclick: async () => { await setTrash([c], false); openTrash(); } }, 'Doch behalten')))) : null,
+    list.length ? el('button', { class: 'btn with-icon', type: 'button', onclick: async () => {
+      try { await navigator.clipboard.writeText(text()); toast('Liste kopiert.'); } catch { toast('Kopieren ging nicht.', { error: true }); }
+    } }, icon('files'), 'Liste kopieren') : null);
+}
+
+/** Nach dem Wählen des ganzen Ordners: vorgemerkte Comics, deren Datei fehlt, sind gelöscht. */
+async function dropDeleted(pickedKeys) {
+  const gone = comics.filter(c => c.trash && !pickedKeys.has(c.key));
+  if (!gone.length) return 0;
+  for (const c of gone) { handles.delete(c.key); await deleteComic(c.key).catch(dbFail); dlog(`Vorgemerkt und gelöscht: ${c.name}`); }
+  const keys = new Set(gone.map(c => c.key));
+  comics = comics.filter(c => !keys.has(c.key));
+  return gone.length;
 }
 
 // ---------------------------------------------------------------- Entfernte Comics
@@ -1276,11 +1461,14 @@ function openHelp() {
       part('Bibliothek',
         ['Weiterlesen:', 'oben bis zu drei Karten, eine pro Serie: das angefangene Comic oder, wenn du einen Band fertig hast, „Als Nächstes“. Alle angefangenen zeigt der Filter „Angefangen“.'],
         ['Filter und Suche:', 'Alle, Neu, Ungelesen, Angefangen, Gelesen. „Neu“ erscheint, wenn beim Ordner-Verbinden neue Comics dazugekommen sind (bis du sie öffnest oder unter Mehr die Markierung entfernst). Die Suche findet Titel, Dateiname, Serie und Ordner.'],
+        ['Gelesen:', 'der Verlauf, nach dem Datum, an dem du fertig warst. Ein Comic antippen klappt Seiten aus dem Heft auf. Eine Seite antippen liest ab dort, ohne den Lesestand zu ändern; „Nochmal lesen“ beginnt wirklich von vorn.'],
         ['Serien:', 'stehen nebeneinander. Passt eine nicht mehr in die Reihe, läuft sie in der nächsten mit „Forts.“ weiter. Den Namen antippen klappt sie zu, „Zuklappen“ oben klappt alle zu.'],
         ['Darstellung:', 'Raster oder Liste, Größe von Winzig bis Groß, Sortierung, Gruppieren nach Ordner, Serie, Status, Format oder A–Z, gelesene Comics zeigen, abdunkeln oder ausblenden, Hell/Dunkel (System, Hell oder Dunkel; der Reader bleibt immer dunkel).'],
         ['Auswählen:', 'Comics antippen oder bei einer Serie „Alle wählen“, dann oben Als gelesen, Als ungelesen, Serie oder Entfernen.'],
         ['Einzelnes Comic:', '„⋯“ unter dem Cover oder lang drücken: gelesen/ungelesen, wieder bei Seite 1, Serie ändern, entfernen.'],
-        ['Entfernen:', 'die Datei bleibt unverändert. Direkt danach „Rückgängig“, später Mehr → „Entfernte Comics“. Entfernte bleiben auch beim nächsten Verbinden draußen.']),
+        ['Entfernen:', 'die Datei bleibt unverändert. Direkt danach „Rückgängig“, später Mehr → „Entfernte Comics“. Entfernte bleiben auch beim nächsten Verbinden draußen.'],
+        CAN_REMEMBER ? ['Datei löschen:', '„⋯“ → „Datei löschen …“ oder in der Auswahl. Die Datei ist dann endgültig weg, ohne Papierkorb. Der Browser fragt nach dem Schreibrecht für den Ordner.']
+          : ['Zum Löschen vormerken:', `die App darf hier keine Dateien löschen. „⋯“ → „Zum Löschen vormerken“, die Liste steht unter Mehr.${APPLE ? ' Dort startet „Mit Kurzbefehl löschen“ einen Kurzbefehl, den du dort einmal installierst. Oder lösche' : ' Lösche'} die Dateien ${APPLE ? 'in der Dateien-App' : 'im Dateimanager'} und wähle den Ordner erneut: Was fehlt, verschwindet aus der Bibliothek.`]),
       part('Serien und Gruppen',
         ['Automatisch:', 'Bei „Gruppieren nach Serie“ fasst die App Schreibvarianten („Event Horizon - Inferno“ und „Event Horizon: Inferno“), Zusätze wie „Part Two“ und einzelne Tippfehler selbst zusammen.'],
         ['Von Hand:', '„Serie“ in der Auswahl (eine ganze Serie zuerst mit „Alle wählen“) oder „Serie ändern“ im Menü eines Comics. Einen vorhandenen Namen wählen führt Serien zusammen, „Automatisch“ hebt die Zuweisung auf.'],
@@ -1620,6 +1808,7 @@ async function handleFiles(files, { auto = false, unreadable = [] } = {}) {
   if (back.length) await restoreComics(back);
   const out = new Set(getRemoved().map(r => r.key));
   const root = ((list.find(f => f.webkitRelativePath) || {}).webkitRelativePath || '').split('/')[0];
+  const sameRoot = !!root && root === localStorage.getItem('cr.folder');    // derselbe ganze Ordner wie zuletzt
   if (root) localStorage.setItem('cr.folder', root);
   const folders = folderNames(list);
   const errors = [], skipped = [];
@@ -1641,6 +1830,7 @@ async function handleFiles(files, { auto = false, unreadable = [] } = {}) {
   const renamed = await adoptRenamed(fresh, new Set(list.map(fileKey)), folderPick, folders);
   if (folderPick) for (const key of keepRemoved(fresh, new Set(list.map(fileKey)))) out.add(key);
   await Promise.all(dirty.map(r => putComic(r).catch(dbFail)));
+  const deleted = sameRoot && !unreadable.length ? await dropDeleted(new Set(list.map(fileKey))) : 0;
   render();
   const needMeta = comics.some(c => needsBackfill(c) && handles.has(c.key));
   markNewImports = comics.length > 0;
@@ -1697,6 +1887,7 @@ async function handleFiles(files, { auto = false, unreadable = [] } = {}) {
     ].filter(Boolean);
     toast(parts.join('. ') + '.', { error: true, sticky: true, action: { icon: 'file-text', label: 'Details', run: openProblems } });
   } else if (cancelled) toast(`Einlesen abgebrochen. ${done} neu eingelesen.`);
+  else if (deleted) toast(`${deleted === 1 ? 'Eine gelöschte Datei' : `${deleted} gelöschte Dateien`} aus der Bibliothek genommen.${restored ? ' ' + restoredText(restored) : ''}`);
   else if (list.length > 1 || renamed) toast(`${comicsN(list.filter(f => !out.has(fileKey(f))).length)} verbunden${fresh.length ? `, ${fresh.length} neu eingelesen` : ''}${renamed ? `, ${renamed} umbenannte erkannt (Lesestand bleibt)` : ''}.${restored ? ' ' + restoredText(restored) : ''}`);
   const wanted = pendingKey && comics.find(c => c.key === pendingKey);
   if (wanted && handles.has(wanted.key)) { pendingKey = resumeKey = null; return startReading(wanted); }
@@ -1800,6 +1991,7 @@ async function continueWith(rec) {
   active = rec;
   if (comic.index && !rec.index) { rec.index = comic.index; putComic(rec).catch(dbFail); }
   const start = rec.page >= rec.pages - 1 ? 0 : rec.page;
+  peeking = false;
   markOpened(rec, start);
   await reader.open(comic, { ...readerTitle(rec), startPage: start, prefs: prefsFor(rec) });
   if (old) old.close().catch(() => {});
@@ -1829,14 +2021,14 @@ function openFromLibrary(key) {
 // Jeder neue Öffnen-Versuch (und das Schließen des Readers) macht ältere ungültig: bleibt ein Comic beim Laden hängen
 // (iCloud), kann man einfach ein anderes antippen.
 let openTicket = 0, openingKey = null, slowOpen = null;
-async function startReading(rec) {
+async function startReading(rec, from = null) {
   if (openingKey === rec.key || !$('#reader').hidden) return;  // zweites Tippen auf dasselbe Comic während des Öffnens ignorieren
   const ticket = ++openTicket;
   openingKey = rec.key;
-  try { await openForReading(rec, ticket); } finally { if (ticket === openTicket) openingKey = null; }
+  try { await openForReading(rec, ticket, from); } finally { if (ticket === openTicket) openingKey = null; }
 }
 
-async function openForReading(rec, ticket) {
+async function openForReading(rec, ticket, from) {
   toast('Öffne …', { sticky: true });
   clearTimeout(slowOpen);
   slowOpen = setTimeout(() => toast(`Öffne … Dateien aus ${APPLE ? 'iCloud' : 'der Cloud'} werden dabei erst geladen und brauchen etwas länger.`, { sticky: true }), 3000);
@@ -1850,7 +2042,7 @@ async function openForReading(rec, ticket) {
     if (ticket !== openTicket) return;
     clearTimeout(slowOpen);
     hideToast();
-    openFailed(rec, e, () => startReading(rec));
+    openFailed(rec, e, () => startReading(rec, from));
     return;
   }
   if (ticket !== openTicket) { comic.close().catch(() => {}); return; }
@@ -1860,20 +2052,22 @@ async function openForReading(rec, ticket) {
   libScroll = window.scrollY;
   history.pushState({ reader: true }, '');
   $('#library').hidden = true;
-  const start = rec.page >= rec.pages - 1 ? 0 : rec.page;      // fertig gelesen: von vorn
-  markOpened(rec, start);
+  const start = from ?? (rec.page >= rec.pages - 1 ? 0 : rec.page);   // fertig gelesen: von vorn
+  peeking = from != null;                                             // aus dem Verlauf: nur lesen, nichts merken
+  if (!peeking) markOpened(rec, start);
   await reader.open(comic, { ...readerTitle(rec), startPage: start, prefs: prefsFor(rec) });
 }
 
 // Ein ungelesenes oder fertiges Comic nur ansehen ändert den Lesestand nicht: erst das Weiterblättern zählt.
 let openedAt = null;
+let peeking = false;                                  // Seite aus dem Verlauf angetippt: Blättern ändert nichts
 function markOpened(rec, start) {
   openedAt = !rec.lastRead || isRead(rec) ? start : null;
   if (rec.isNew) { delete rec.isNew; putComic(rec).catch(dbFail); }        // gesehen ist nicht mehr neu
 }
 
 function onPage(page, last = page) {
-  if (!active) return;
+  if (!active || peeking) return;
   if (openedAt != null) {
     if (page === openedAt && last < active.pages - 1) return;
     openedAt = null;
@@ -1959,7 +2153,7 @@ $('#search').addEventListener('input', e => { state.query = e.target.value; rend
 
 /** Update einspielen: Lesestand sichern, merken, was gerade offen war, neu laden. Nach dem Neustart führt der Ordner-Dialog direkt dorthin zurück. */
 async function applyUpdate() {
-  const resume = active ? { key: active.key, page: active.page, at: Date.now() } : null;
+  const resume = active && !peeking ? { key: active.key, page: active.page, at: Date.now() } : null;
   clearTimeout(saveTimer);
   if (active) await putComic(active).catch(dbFail);
   try { resume ? localStorage.setItem('cr.resume', JSON.stringify(resume)) : localStorage.removeItem('cr.resume'); } catch { /* ignorieren */ }

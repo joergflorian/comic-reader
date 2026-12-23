@@ -47,7 +47,7 @@ def append(client, sid, lines):
 # Der Server lauscht im ganzen WLAN (nötig für den iPad-Test): ausgeliefert wird nur, was die App selbst braucht.
 # Alles andere (.git, logs, testdata, node_modules …) bleibt unsichtbar. Geprüft wird der aufgelöste Pfad auf der Platte,
 # damit Großschreibung, %-Kodierung oder Windows-Kurznamen die Sperre nicht umgehen.
-SERVED = {'index.html', 'styles.css', 'sw.js', 'manifest.webmanifest', 'src', 'vendor', 'icons'}
+SERVED = {'index.html', 'styles.css', 'sw.js', 'manifest.webmanifest', 'src', 'vendor', 'icons', 'kurzbefehl'}
 
 
 def allowed(path):

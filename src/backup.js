@@ -6,7 +6,7 @@ export const BACKUP_NAME = 'comicreader-backup.json';
 export const BACKUP_RE = /^comicreader-backup.*\.json$/i;
 
 const FIELDS = ['key', 'name', 'size', 'title', 'format', 'pages', 'chapters', 'page', 'lastRead', 'added',
-  'series', 'seriesManual', 'number', 'manga', 'metaChecked', 'folder', 'marked'];
+  'series', 'seriesManual', 'number', 'manga', 'metaChecked', 'folder', 'marked', 'trash'];
 const FILL = ['series', 'seriesManual', 'number', 'manga', 'folder'];           // nur ergänzen, wenn lokal leer
 
 // Nach key sortiert: sonst hinge der Fingerabdruck davon ab, ob die Liste gerade eingelesen oder aus der DB geladen wurde.
@@ -58,6 +58,7 @@ function cleanComic(c) {
   if (typeof c.manga === 'boolean') out.manga = c.manga;
   if (typeof c.metaChecked === 'boolean') out.metaChecked = c.metaChecked;
   if (c.marked === true) out.marked = true;
+  if (c.trash === true) out.trash = true;
   if (Array.isArray(c.chapters)) out.chapters = c.chapters.filter(x => x && typeof x.title === 'string' && Number.isFinite(x.start));
   if (!out.format) out.format = /\.(cbr|rar)$/i.test(c.name) ? 'cbr' : /\.pdf$/i.test(c.name) ? 'pdf' : 'cbz';
   return out;
