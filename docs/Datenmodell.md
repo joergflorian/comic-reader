@@ -39,6 +39,8 @@ Damit erkennt die App eine Datei nach dem Neustart wieder, ohne die Datei lesen 
 | `manga` | boolean (optional) | ComicInfo: Manga von rechts nach links |
 | `metaChecked` | boolean | ComicInfo wurde bereits gelesen |
 | `index` | object (optional) | RAR: gespeicherter Kopfdaten-Index, damit das Öffnen nicht alle Header erneut liest |
+| `marked` | `true` (optional) | von Hand als gelesen abgehakt |
+| `trash` | `true` (optional) | zum Löschen vorgemerkt |
 | `isNew` | `true` (optional) | „Neu“-Marke, gesetzt wenn die Bibliothek beim Einlesen schon Comics hatte; entfällt beim Öffnen oder Markieren |
 
 **Gelesen** heißt: `lastRead > 0` und `page >= pages - 1`. **Angefangen**: `lastRead > 0` und nicht gelesen.
@@ -96,7 +98,7 @@ Datei `comicreader-backup.json` (Name muss auf `^comicreader-backup.*\.json$` pa
 }
 ```
 
-Enthalten sind je Comic nur diese Felder: `key, name, size, title, format, pages, chapters, page, lastRead, added, series, seriesManual, number, manga, metaChecked, folder`. **Keine Cover, keine Comics, kein `isNew`, kein RAR-Index** (werden beim Verbinden neu erzeugt).
+Enthalten sind je Comic nur diese Felder: `key, name, size, title, format, pages, chapters, page, lastRead, added, series, seriesManual, number, manga, metaChecked, folder, marked, trash`. **Keine Cover, keine Comics, kein `isNew`, kein RAR-Index** (werden beim Verbinden neu erzeugt).
 
 ### Einspielen (Regeln)
 

@@ -723,7 +723,7 @@ div.group-title { cursor: default; }
 .history .done { display: none; }
 .history .card.read .cover img { opacity: 1; filter: none; }
 .library.none-linked .history .card.offline .cover img, .history .card.offline .cover img { opacity: 1; }
-.shelfgrid.history .card-text { justify-content: flex-start; margin-top: 4px; }
+.shelfgrid.history .card-text { margin-top: 4px; }
 .shelfgrid.history .card-label { color: var(--text); }
 .list .card-when { font-size: 12px; }
 .history .card-open[aria-expanded=true] .cover { outline: 4px solid var(--accent); outline-offset: -4px; }

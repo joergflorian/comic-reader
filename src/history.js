@@ -46,7 +46,7 @@ export function samplePages(total, k = 12) {
  * Der aufgeklappte Streifen unter einer Reihe. `open` liefert das geöffnete Comic (oder ist null, wenn es nicht verbunden ist),
  * `thumb(comic, i)` eine Bild-URL. Die Seiten kommen nacheinander, nichts davon wird gespeichert.
  */
-export function pageStrip({ name, info, total, open, thumb, onPage, onAgain, onClose, onConnect }) {
+export function pageStrip({ name, info, total, open, thumb, onPage, onAgain, onClose, onConnect, slowTip = '' }) {
   let closed = false;
   const urls = [];
   const root = el('section', { class: 'strip', 'aria-label': `Seiten von ${name}` },
@@ -54,8 +54,10 @@ export function pageStrip({ name, info, total, open, thumb, onPage, onAgain, onC
       el('div', { class: 'strip-title' }, el('strong', {}, name), el('span', { class: 'muted' }, info)),
       el('button', { class: 'btn primary', type: 'button', onclick: onAgain }, 'Nochmal lesen'),
       el('button', { class: 'btn', type: 'button', onclick: onClose }, 'Zuklappen')));
+  let slow = null;
   const dispose = () => {
     closed = true;
+    clearTimeout(slow);
     for (const u of urls.splice(0)) URL.revokeObjectURL(u);
   };
   if (!open) {
@@ -68,13 +70,17 @@ export function pageStrip({ name, info, total, open, thumb, onPage, onAgain, onC
   const cells = indexes.map(i => el('button', { class: 'strip-page', type: 'button', 'aria-label': `Ab Seite ${i + 1} lesen`, onclick: () => onPage(i) },
     el('span', { class: 'strip-img' }), el('span', {}, `S. ${i + 1}`)));
   root.append(el('div', { class: 'strip-pages' }, ...cells));
+  const wait = el('p', { class: 'strip-note muted', role: 'status' }, 'Lädt Seiten …');
+  root.append(wait);
+  slow = setTimeout(() => { wait.textContent = `Lädt Seiten … ${slowTip}`; }, 4000);
+  const ready = () => { clearTimeout(slow); wait.remove(); };
   const failed = () => root.append(el('p', { class: 'strip-note muted' }, 'Die Vorschau lässt sich gerade nicht laden. Ein Tipp auf eine Seite öffnet sie trotzdem.'));
 
   (async () => {
     const t0 = now();
     let comic;
     try { comic = await open(); }
-    catch (e) { dlog(`Vorschau: ${name} lässt sich nicht öffnen: ${(e && e.message) || e}`, 'warn'); if (!closed) failed(); return; }
+    catch (e) { dlog(`Vorschau: ${name} lässt sich nicht öffnen: ${(e && e.message) || e}`, 'warn'); if (!closed) { ready(); failed(); } return; }
     let errors = 0, lastError = '';
     for (let n = 0; n < indexes.length && !closed; n++) {
       try {
@@ -82,9 +88,11 @@ export function pageStrip({ name, info, total, open, thumb, onPage, onAgain, onC
         if (closed) { URL.revokeObjectURL(url); break; }
         urls.push(url);
         cells[n].firstChild.replaceChildren(el('img', { src: url, alt: '' }));
+        ready();
       } catch (e) { errors++; lastError = (e && e.message) || String(e); }
     }
     if (!closed) {
+      ready();
       dlog(`Vorschau: ${name}, ${urls.length} von ${indexes.length} Seiten in ${ms(t0)}${errors ? `, ${errors} Fehler (${lastError})` : ''}`, errors ? 'warn' : 'info');
       if (errors === indexes.length) failed();
     }

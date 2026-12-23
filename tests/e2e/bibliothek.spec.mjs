@@ -132,7 +132,7 @@ test('Lange Listen im Blatt werden nicht abgeschnitten', async ({ page }) => {
 });
 
 test('iPad: Beim Öffnen der Ordnerwahl steht der Hinweis auf iCloud, Abbrechen nimmt ihn weg', async ({ page }, info) => {
-  test.skip(!['ipad-quer', 'iphone'].includes(info.project.name), 'nur Apple');
+  test.skip(!['ipad-quer', 'ipad-hoch', 'iphone'].includes(info.project.name), 'nur Apple');
   await library(page);
   await page.reload();
   const chooser = page.waitForEvent('filechooser');
@@ -141,5 +141,7 @@ test('iPad: Beim Öffnen der Ordnerwahl steht der Hinweis auf iCloud, Abbrechen 
   await expect(page.locator('#toast')).toContainText('liegen Dateien noch in iCloud');
   await page.locator('#folderPicker').dispatchEvent('cancel');
   await expect(page.locator('#toast')).toBeHidden();
+  await page.locator('#folderPicker').dispatchEvent('click');
+  await page.locator('#folderPicker').dispatchEvent('change');                  // leerer Ordner: keine Dateien
+  await expect(page.locator('#toast')).toBeHidden();
 });
-

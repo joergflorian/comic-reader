@@ -41,6 +41,8 @@ Wichtig zu wissen:
 - Beim Verbinden werden **neue** Comics eingelesen (Cover, Seitenzahl, Titel), **bekannte** nur wieder verbunden. Das Einlesen kann bei vielen Comics etwas dauern, der Bildschirm bleibt währenddessen an.
 - **Umbenannte Dateien** erkennt die App an der Dateigröße. Der Lesestand bleibt erhalten. Ist die Zuordnung nicht eindeutig (zwei Dateien mit gleicher Größe), rät die App nicht.
 - Liegt eine Datei nur in iCloud und ist nicht geladen, dauert das erste Öffnen länger. Die App zeigt dann einen Hinweis.
+- Beim Öffnen der Ordnerwahl nennt ein Hinweis den Weg für den Fall, dass lange nichts passiert: iPadOS gibt die Dateien erst weiter, wenn sie bereitstehen. Am besten den ganzen Comic-Ordner in der Dateien-App auf **Geladen behalten** stellen.
+- Haben einzelne Comics keine Datei (gelöscht, verschoben oder nicht mitgewählt), steht oben „10 von 359 Comics haben keine verbundene Datei“. **Welche?** listet sie auf; **Entfernen** nimmt nur den Eintrag aus der Bibliothek.
 - Beim Einlesen eines Ordners erscheint nach wenigen Sekunden „*Name* (1,3 GB) wird aus iCloud geladen … 0:42“. Mit **Überspringen** geht es mit der nächsten Datei weiter. Die übersprungene Datei steht unter *Mehr → Nicht lesbare Dateien* und wird beim nächsten Verbinden erneut versucht. **Abbrechen** beendet das Einlesen; was schon gelesen ist, bleibt. Am sichersten: vorher in der Dateien-App den Ordner lange drücken → **Jetzt laden**.
 - Ist in einem Ordner die Datei `comicreader-backup.json` (siehe [Sicherung](#6-sicherung-und-daten)), wird sie beim Verbinden automatisch eingespielt.
 
@@ -57,6 +59,14 @@ Ein Einzelheft ohne Bandnummer steht unter **Einzelband**, sein Name unter dem C
 - **Alle · Ungelesen · Angefangen · Gelesen** schalten die Ansicht um, die Zahlen zeigen die Anzahl.
 - **Neu** erscheint nur, wenn beim Verbinden neue Comics dazugekommen sind. Ein Comic ist neu, bis du es öffnest, als gelesen markierst oder unter **Mehr → Neu-Markierungen entfernen** die Marke löschst. Beim allerersten Einlesen einer leeren Bibliothek gibt es keine „Neu“-Marken.
 - Das **Suchfeld** findet Titel, Dateiname, Serie und Ordner. Findet es nichts, setzt **Suche und Filter zurücksetzen** alles zurück.
+
+### Gelesen (Verlauf)
+
+Der Filter **Gelesen** zeigt, was du zuletzt fertig gelesen hast, nach Tagen und Monaten. Nur abgehakte Comics stehen unter **Nur abgehakt**.
+
+- Ein Comic antippen klappt darunter bis zu 12 Seiten aus dem Heft auf.
+- Eine Seite antippen liest ab dort, **ohne den Lesestand zu ändern**.
+- **Nochmal lesen** beginnt von vorn und zählt wie gewohnt.
 
 ### Darstellung
 
@@ -89,7 +99,25 @@ Im hellen Erscheinungsbild sind die Fläche und die Dialoge hell, die Kopfleiste
 
 ### Auswählen
 
-Comics antippen oder bei einer Serie **Alle wählen**, dann oben **Als gelesen**, **Als ungelesen**, **Serie** oder **Entfernen**, zum Schluss **Fertig**.
+Comics antippen oder bei einer Serie **Alle wählen**, dann oben **Als gelesen**, **Als ungelesen**, **Serie**, **Entfernen** oder **Vormerken** (am PC **Datei löschen**), zum Schluss **Fertig**.
+
+### Dateien löschen
+
+**Entfernen** lässt die Datei stehen. Um die Datei selbst loszuwerden:
+
+**Am PC** (Edge, Chrome): **„⋯“ → Datei löschen …** oder in der Auswahl. Nach der Rückfrage ist die Datei endgültig weg, ohne Papierkorb.
+
+**iPad, iPhone, Android:** Die App darf keine Dateien löschen. **„⋯“ → Zum Löschen vormerken**, die Liste steht unter **Mehr → Zum Löschen vorgemerkt**. Die Dateien löschst du in der Dateien-App und wählst dann den Ordner erneut; was fehlt, verschwindet aus der Bibliothek.
+
+**iPad und iPhone mit Kurzbefehl:** In der Liste **Mit Kurzbefehl löschen**, im Teilen-Menü **Comic-Papierkorb** wählen, danach **Ja, aus der Bibliothek entfernen**.
+
+Einmalig einrichten:
+
+1. In der Liste **Kurzbefehl installieren**, die geladene Datei öffnen und **Kurzbefehl hinzufügen**. Endet der Name auf `.html`, in der Dateien-App zuerst diese Endung löschen.
+2. Im Kurzbefehl den Schritt **Ordner auswählen** entfernen und bei **Datei aus …** den Comic-Ordner wählen. Aus dem Teilen-Menü kann der Kurzbefehl nicht nachfragen.
+3. Unter **ⓘ** **Im Teilen-Menü anzeigen** einschalten.
+4. Bricht das Löschen mit einer Meldung ab: in den Einstellungen unter **Kurzbefehle › Erweitert** das Löschen ohne Bestätigung erlauben. Das gilt dann für alle Kurzbefehle.
+5. Zuerst mit der Kopie eines Comics probieren.
 
 ## 4. Serien und Gruppen
 
@@ -160,7 +188,7 @@ Beim Lesen bleibt der Bildschirm an. Nach 20 Minuten ohne Tippen oder Umblätter
 
 **Sicherung:**
 
-- **Mehr → Sicherung speichern** erzeugt `comicreader-backup.json` und öffnet das Teilen-Blatt. Dort **In Dateien sichern** und am besten **in den Comic-Ordner** legen. Das ist ein Tippen, Safari darf nicht selbst in iCloud schreiben. Unter Windows und Android landet die Datei im Download-Ordner: von dort in den Comic-Ordner verschieben.
+- **Mehr → Sicherung speichern** erzeugt `comicreader-backup.json` und öffnet das Teilen-Blatt. Dort **In Dateien sichern** und am besten **in den Comic-Ordner** legen. Das ist ein Tippen, Safari darf nicht selbst in iCloud schreiben. Unter Windows öffnet sich **Speichern unter** im gemerkten Comic-Ordner; unter Android landet die Datei im Download-Ordner, von dort in den Comic-Ordner verschieben.
 - Die Sicherung enthält Lesestand, Titel, Serien, Bandnummern, Ordner und deine Ansichts-Einstellungen. Sie enthält **keine Cover und keine Comics** (Cover entstehen beim Verbinden neu).
 - Ein **Punkt an „Mehr“** zeigt, dass Neues ungesichert ist. Nach zwei Wochen ohne Sicherung kommt eine Hinweiszeile; das **×** blendet sie drei Tage aus.
 - **Einspielen:** Liegt die Sicherung im Comic-Ordner, wird sie beim **Ordner wählen** automatisch eingelesen. Alternativ **Mehr → Sicherung einspielen**. Beim Einspielen wird nichts gelöscht; bei bekannten Comics gewinnt der jüngere Lesestand.

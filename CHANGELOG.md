@@ -1,5 +1,13 @@
 # Änderungen
 
+## 1.0.51 RC (2026-12-24)
+
+- Verlauf: Die Vorschau zeigt, dass sie lädt, hält beim Lesen an, und die drei Punkte stehen neben dem Titel
+- Ein anderer Ordner mit gleichem Namen verwirft keine Vormerkungen mehr
+- „Rückgängig“ nach „Ja, aus der Bibliothek entfernen“ holt die Comics wieder verbunden zurück
+- Der iCloud-Hinweis verschwindet auch bei leerer Auswahl; „Comics ohne Datei“ bleibt beim Entfernen an der Stelle
+- Doku nachgeführt, Tests auch für das iPad hochkant
+
 ## 1.0.50 RC (2026-12-23)
 
 - iPad und iPhone: Schon beim Öffnen der Ordnerwahl steht ein Hinweis, was zu tun ist, wenn Dateien noch in iCloud liegen

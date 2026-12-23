@@ -6,7 +6,7 @@
 npm test
 ```
 
-`npm test` führt erst die Logik-Tests (Node, ohne Browser) und dann die Browser-Tests (Playwright) aus: iPad und iPhone in WebKit, Windows und Android im installierten Edge. Einzeln: `npm run test:unit` und `npm run test:e2e`. Beim ersten Mal auf einem neuen Rechner: `npm install` und `npx playwright install webkit`.
+`npm test` führt erst die Logik-Tests (Node, ohne Browser) und dann die Browser-Tests (Playwright) aus: iPad (quer und hochkant) und iPhone in WebKit, Windows und Android im installierten Edge. Einzeln: `npm run test:unit` und `npm run test:e2e`. Beim ersten Mal auf einem neuen Rechner: `npm install` und `npx playwright install webkit`.
 
 Vor jeder Veröffentlichung muss `npm test` durchlaufen.
 
@@ -15,7 +15,7 @@ Vor jeder Veröffentlichung muss `npm test` durchlaufen.
 | Ebene | Ordner | Was | Wann |
 |---|---|---|---|
 | Logik | `tests/unit/` | Serienerkennung, Umbenennen, Sicherung, RAR-Leser | bei jeder Änderung |
-| Browser | `tests/e2e/` | Einlesen, Bibliothek, Reader, Bedienbarkeit, in WebKit als iPad quer und iPhone | vor jeder Veröffentlichung |
+| Browser | `tests/e2e/` | Einlesen, Bibliothek, Reader, Bedienbarkeit, in WebKit als iPad quer, iPad hochkant und iPhone | vor jeder Veröffentlichung |
 | Gerät | Liste unten | alles, was nur echtes iOS zeigt | nach jeder Veröffentlichung |
 
 Die Testdateien (CBZ, CBR, PDF) werden beim Lauf erzeugt (`tests/fixtures.mjs`). Im Repository liegen keine Comics.
@@ -48,7 +48,8 @@ Die Testdateien (CBZ, CBR, PDF) werden beim Lauf erzeugt (`tests/fixtures.mjs`).
 9. Drei Punkte und lang drücken öffnen das Menü am Band, ohne das Comic zu öffnen.
 10. Letzte Seite: erst ein Tipp holt die Karte mit dem nächsten Band.
 11. Windows: Ordner wählen, Browser neu starten, Ordner ist wieder verbunden (oder ein Tipp auf „Ordner verbinden“ genügt); iCloud- oder OneDrive-Ordner mit nicht geladenen Dateien.
-12. Android: Ordner auf dem Gerät und auf der SD-Karte wählen; Zurück-Taste schließt erst Fenster, dann den Reader; App installieren, Symbol sieht rund nicht abgeschnitten aus.
+12. Kurzbefehl am iPad: aus der App teilen, Kopie eines Comics wird gelöscht, „Ja, aus der Bibliothek entfernen“.
+13. Android: Ordner auf dem Gerät und auf der SD-Karte wählen; Zurück-Taste schließt erst Fenster, dann den Reader; App installieren, Symbol sieht rund nicht abgeschnitten aus.
 
 ## Noch nicht abgedeckt
 

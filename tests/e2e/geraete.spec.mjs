@@ -42,7 +42,7 @@ test('Rechtsklick auf ein Cover öffnet das Menü des Comics', async ({ page }) 
 });
 
 test('Texte passen zum Gerät', async ({ page }, info) => {
-  const apple = ['ipad-quer', 'iphone'].includes(info.project.name);
+  const apple = ['ipad-quer', 'ipad-hoch', 'iphone'].includes(info.project.name);
   await expect(page.locator('#emptyText')).toContainText(apple ? 'Dateien-App' : 'Wähle deinen Comic-Ordner.');
   await page.getByRole('button', { name: 'Mehr', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Hilfe' }).click();

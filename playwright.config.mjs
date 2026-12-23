@@ -15,6 +15,7 @@ export default defineConfig({
   webServer: { command: `python tools/devserver.py ${PORT}`, url: `http://127.0.0.1:${PORT}/index.html`, reuseExistingServer: false },
   projects: [
     { name: 'ipad-quer', use: { ...devices['iPad Pro 11 landscape'] } },
+    { name: 'ipad-hoch', use: { ...devices['iPad Pro 11'] } },
     { name: 'iphone', use: { ...devices['iPhone 13'] } },
     { name: 'windows', use: { ...devices['Desktop Edge'], channel: 'msedge', viewport: { width: 1366, height: 768 } } },
     { name: 'android', use: { ...devices['Galaxy Tab S4 landscape'], channel: 'msedge' } },

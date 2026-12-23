@@ -85,7 +85,7 @@ test('Ohne Schreibrecht: vormerken, Liste unter „Mehr“, nach dem Löschen ve
   const sheet = page.getByRole('dialog', { name: 'Zum Löschen vorgemerkt' });
   await expect(sheet).toContainText('Beta.cbz');
   const run = sheet.getByRole('button', { name: 'Mit Kurzbefehl löschen' });
-  if (['ipad-quer', 'iphone'].includes(info.project.name)) {                // Kurzbefehle gibt es nur bei Apple
+  if (['ipad-quer', 'ipad-hoch', 'iphone'].includes(info.project.name)) {                // Kurzbefehle gibt es nur bei Apple
     await run.click();
     expect(await page.evaluate(() => window.shared)).toEqual({ text: 'Beta.cbz' });
     const install = sheet.getByRole('link', { name: 'Kurzbefehl installieren' });
@@ -118,7 +118,7 @@ test('Ohne Schreibrecht: Auswahl vormerken und zurücknehmen', async ({ page }, 
 });
 
 test('Kurzbefehl bekommt den Pfad im Comic-Ordner, auch aus Unterordnern und ohne Verbindung', async ({ page }, info) => {
-  test.skip(!['ipad-quer', 'iphone'].includes(info.project.name), 'nur Apple');
+  test.skip(!['ipad-quer', 'ipad-hoch', 'iphone'].includes(info.project.name), 'nur Apple');
   await fakeShare(page);
   await page.reload();
   const dir = info.outputPath('Comics');
@@ -141,7 +141,7 @@ test('Kurzbefehl bekommt den Pfad im Comic-Ordner, auch aus Unterordnern und ohn
 });
 
 test('Nach dem Kurzbefehl: bestätigen nimmt das Comic aus der Bibliothek, „Rückgängig“ holt es zurück', async ({ page }, info) => {
-  test.skip(!['ipad-quer', 'iphone'].includes(info.project.name), 'nur Apple');
+  test.skip(!['ipad-quer', 'ipad-hoch', 'iphone'].includes(info.project.name), 'nur Apple');
   await fakeShare(page);
   await page.reload();
   await library(page);
@@ -159,5 +159,24 @@ test('Nach dem Kurzbefehl: bestätigen nimmt das Comic aus der Bibliothek, „R�
   await page.getByRole('button', { name: 'Rückgängig' }).click();
   await expect(page.locator('.card')).toHaveCount(3);
   await expect(card(page, 'Beta').getByRole('img', { name: 'Zum Löschen vorgemerkt' })).toBeVisible();
+  await expect(card(page, 'Beta')).not.toHaveClass(/offline/);                  // gleich wieder lesbar
 });
 
+test('Ein anderer Ordner mit gleichem Namen verwirft keine Vormerkung', async ({ page }, info) => {
+  test.skip(info.project.name === 'windows', 'am PC löscht die App selbst');
+  const make = async (where, names) => {
+    const dir = info.outputPath(where, 'Comics');
+    mkdirSync(dir, { recursive: true });
+    for (const [i, name] of names.entries()) writeFileSync(`${dir}/${name}`, (await comicFile(name, { pages: 6 + i })).buffer);
+    return dir;
+  };
+  const own = await make('a', NAMES), other = await make('b', ['Gamma.cbz', 'Delta.cbz']);
+  await page.locator('#folderPicker').setInputFiles(own);
+  await expect(page.locator('.card')).toHaveCount(3);
+  await menu(page, 'Beta');
+  await page.getByRole('menuitem', { name: 'Zum Löschen vormerken' }).click();
+  await page.reload();
+  await page.locator('#folderPicker').setInputFiles(other);
+  await expect(page.locator('.card')).toHaveCount(5);
+  await expect(card(page, 'Beta').getByRole('img', { name: 'Zum Löschen vorgemerkt' })).toBeVisible();
+});

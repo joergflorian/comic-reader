@@ -60,6 +60,9 @@ Es verlassen nie Comic-Daten das Gerät. Das Netz wird nur benutzt, um die App s
 | `src/series.js` | Serienname aus Dateinamen, Normalisierung (`seriesKey`), automatische Zusammenführung und Vorschläge (`analyzeSeries`), Bandnummer |
 | `src/rename.js` | `matchRenames`: erkennt umbenannte Dateien über identische Größe |
 | `src/backup.js` | Format, Erzeugen, Prüfen und Zusammenführen der Sicherung |
+| `src/history.js` | Verlauf unter „Gelesen“: Zeitgruppen und die aufklappbare Seitenvorschau |
+| `src/folder.js`, `src/platform.js` | Gemerkter Ordner und Dateien löschen (nur PC); Erkennung von Gerät und Ordnerwahl |
+| `kurzbefehl/` | Signierter Kurzbefehl, den die App am iPad zum Installieren anbietet (gebaut mit `tools/kurzbefehl.py`) |
 | `src/debug.js` | Logger (Ringpuffer, Persistenz, optionaler Versand an den Testserver) |
 | `src/dom.js`, `src/icons.js` | Hilfsfunktion `el()` zum Aufbau von DOM-Knoten; Lucide-Symbole als Pfade |
 | `src/version.js` | Versionsangabe, wird von `tools/release.mjs` geschrieben |
@@ -118,6 +121,10 @@ Der `Reader` bekommt ein Archiv-Objekt von `openComic`. Er lädt die aktuelle Se
 | PDF | pdf.js mit Bereichsanfragen über das `File`, jede Seite wird auf ein Canvas gerendert und als JPEG geliefert |
 
 Nicht unterstützt (und klar gemeldet): solide, verschlüsselte oder mehrteilige RAR. Dafür gibt es `tools/cbr2cbz.mjs`.
+
+### Löschen
+
+Am PC löscht die App die Datei selbst (`removeFile` in `folder.js`, nach Rückfrage und Schreibrecht). Anderswo wird nur vorgemerkt (`trash`). Wird danach derselbe Ordner vollständig gewählt, entfernt `dropDeleted` die vorgemerkten Comics, deren Datei fehlt. Am iPad kann die Liste zusätzlich über das Teilen-Menü an den Kurzbefehl gehen; die App erfährt das Ergebnis nicht und fragt deshalb nach.
 
 ## Zustand und Speicher
 

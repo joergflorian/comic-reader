@@ -415,6 +415,13 @@ function closeStrip() {
   strip = null;
 }
 
+/** Beim Lesen lädt die Vorschau nicht weiter (sonst ist dasselbe Archiv zweimal offen); zurück in der Bibliothek baut sie sich neu auf. */
+function pauseStrip() {
+  if (!strip || !strip.dispose) return;
+  strip.dispose();
+  strip.el = null;
+}
+
 function toggleStrip(c) {
   const same = strip && strip.key === c.key;
   closeStrip();
@@ -435,8 +442,9 @@ function stripFor(c) {
     total: c.pages,
     open: linked ? () => openComic(handles.get(c.key), { index: c.index }) : null,
     thumb: pageThumb,
-    onPage: page => startReading(c, page),            // richtig lesen, ohne den Lesestand zu ändern
-    onAgain: () => openFromLibrary(c.key),
+    onPage: page => { pauseStrip(); startReading(c, page); },   // richtig lesen, ohne den Lesestand zu ändern
+    onAgain: () => { pauseStrip(); openFromLibrary(c.key); },
+    slowTip: `Dauert es lange, liegt das Comic noch ${APPLE ? 'in iCloud' : 'in der Cloud'}. ${LOAD_TIP}`,
     onClose: () => toggleStrip(c),
     onConnect: () => connect('Verlauf'),
   }));
@@ -1383,6 +1391,8 @@ function openTrash(shared = []) {                            // shared: eben an 
 
 /** Nach dem Wählen des ganzen Ordners: vorgemerkte Comics, deren Datei fehlt, sind gelöscht. */
 async function dropDeleted(pickedKeys) {
+  const known = comics.filter(c => !c.trash);
+  if (known.length && !known.some(c => pickedKeys.has(c.key))) return 0;   // gleicher Name, aber nicht unser Ordner
   const gone = comics.filter(c => c.trash && !pickedKeys.has(c.key));
   if (gone.length) await forget(gone);
   return gone.length;
@@ -1396,11 +1406,12 @@ async function forget(list) {
 }
 
 async function confirmDeleted(list) {
+  const linked = list.filter(c => handles.has(c.key)).map(c => [c.key, handles.get(c.key)]);
   await forget(list);
   closeSheet();
   render();
   toast(list.length === 1 ? `„${shortTitle(list[0].title)}“ aus der Bibliothek entfernt` : `${comicsN(list.length)} aus der Bibliothek entfernt`,
-    { action: { icon: 'undo-2', label: 'Rückgängig', run: () => restoreComics(list).then(fillRestored) } });
+    { action: { icon: 'undo-2', label: 'Rückgängig', run: () => { for (const [key, file] of linked) handles.set(key, file); restoreComics(list).then(fillRestored); } } });
 }
 
 // Einige Comics haben eine Datei, andere nicht: gelöscht, verschoben oder nicht mitgewählt
@@ -1412,7 +1423,10 @@ function openUnlinked() {
       el('span', { class: 'removed-text' }, el('strong', {}, c.name), el('span', { class: 'muted small' }, c.folder || localStorage.getItem('cr.folder') || '')),
       el('button', { class: 'btn', type: 'button', onclick: async () => {
         await removeComics([c]);
-        if (comics.some(x => !handles.has(x.key))) openUnlinked(); else closeSheet();   // leeres Blatt läge am iPhone unter der Meldung
+        if (!comics.some(x => !handles.has(x.key))) { closeSheet(); return; }   // leeres Blatt läge am iPhone unter der Meldung
+        const body = $('#libSheet .sheet-body'), at = body.scrollTop;
+        openUnlinked();
+        body.scrollTop = at;                                                      // an derselben Stelle weitermachen
       } }, 'Entfernen')))),
     list.length > 1 ? el('button', { class: 'btn with-icon', type: 'button', onclick: async () => { closeSheet(); await removeComics(list); } }, icon('x'), `Alle ${list.length} entfernen`) : null);
 }
@@ -2179,6 +2193,7 @@ for (const id of ['#picker', '#folderPicker']) {
     const files = e.target.files;
     dlog(`change (${id}): ${files.length} Dateien nach ${pickStart ? ms(pickStart) : '?'}`);
     if (files.length) toast(`${files.length} Dateien erhalten, lese Liste …`, { sticky: true });
+    else hideToast();
     handleFiles(files).catch(err => toast(String((err && err.message) || err), { error: true })).finally(() => { e.target.value = ''; });
   });
 }

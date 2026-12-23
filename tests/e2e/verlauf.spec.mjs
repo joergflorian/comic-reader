@@ -30,6 +30,7 @@ test('Gelesen zeigt den Verlauf; Antippen klappt Seiten auf, ohne den Reader zu 
   await expect(cover).toHaveAttribute('aria-expanded', 'true');
   await expect(page.locator('#reader')).toBeHidden();
   await expect(page.locator('.strip-page img')).toHaveCount(8);
+  await expect(page.locator('.strip').getByRole('status')).toHaveCount(0);       // „Lädt Seiten …“ ist wieder weg
   await expect.poll(() => page.evaluate(async () => (await import('./src/debug.js')).getLog().join('\n'))).toContain('Vorschau: Beta, 8 von 8 Seiten');
   await cover.click();
   await expect(page.locator('.strip')).toHaveCount(0);
@@ -53,6 +54,7 @@ test('Eine Seite antippen liest ab dort; auch Blättern ändert den Lesestand ni
   await expect(counter(page)).not.toContainText('3 /');
   await closeReader(page);
   await expect(page.locator('.strip')).toBeVisible();                 // der Verlauf steht noch so da wie vorher
+  await expect(page.locator('.strip-page img')).toHaveCount(8);        // beim Lesen angehalten, danach neu geladen
   await expect(filter(page, 'Angefangen')).toContainText('0');
   expect(await stored()).toEqual(before);
 });

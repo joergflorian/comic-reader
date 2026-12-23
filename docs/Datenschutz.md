@@ -18,6 +18,7 @@ Die **Comic-Dateien selbst** werden nie gespeichert, kopiert oder hochgeladen.
 
 - **Beim Laden der App** fragt Safari die Dateien der App bei GitHub Pages ab (HTML, JavaScript, CSS, Bibliotheken). GitHub sieht dabei wie bei jeder Webseite die IP-Adresse und die Anfrage. Die App sendet keine Inhalte deiner Bibliothek.
 - **Sicherung und Protokoll** werden nur weitergegeben, wenn du in der App „Teilen“ oder „Sichern“ wählst, und nur an das Ziel, das du im Teilen-Blatt wählst.
+- **Mit Kurzbefehl löschen** (iPad, iPhone) gibt die Pfade der vorgemerkten Dateien über das Teilen-Menü an das Ziel, das du dort wählst.
 - **Mit `?debug=1`** (nur für die Entwicklung) schickt die App das Protokoll an den Testserver im lokalen Netz.
 
 ## Zugriff auf Dateien

@@ -116,6 +116,16 @@ GitHub Pages, Quelle `main`, Wurzelordner `/`. Jeder Push auf `main` veröffentl
 
 Die Dateien in `vendor/` sind unveränderte Builds. Zum Aktualisieren das Paket installieren (`npm install`), den Build aus `node_modules` nach `vendor/` kopieren, Lizenztext in `vendor/licenses/` prüfen, `vendor/README.md` anpassen und **alles im Browser und auf dem iPad testen** (CBZ, RAR4, RAR5, PDF). Die libarchive-Bibliothek wird im Code über einen Reader-Pool angesprochen (siehe `src/archive.js`), ein Update kann dort Folgen haben.
 
+## Kurzbefehl neu bauen
+
+`python tools/kurzbefehl.py` erzeugt die unsignierte Datei unter `logs/kurzbefehl/`. Signieren geht nur auf einem Mac:
+
+```sh
+shortcuts sign --mode anyone --input comics-loeschen.shortcut --output "Comic-Papierkorb.shortcut"
+```
+
+Die signierte Datei als `kurzbefehl/comics-loeschen.shortcut` ablegen.
+
 ## CBR in CBZ umpacken
 
 Solide, verschlüsselte oder mehrteilige RAR-Archive kann die App nicht lesen. Am PC lassen sie sich verlustfrei umpacken:

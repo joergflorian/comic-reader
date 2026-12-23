@@ -81,3 +81,11 @@ Kurze Begründungen der wichtigsten Entwurfsentscheidungen, damit sie später ni
 **Entscheidung.** Ein immer aktives, begrenztes Protokoll im Gerät, in der App anzeigbar, teilbar, und mit `?debug=1` zusätzlich gebündelt an den Testserver.
 
 **Folgen.** Protokolle können Dateinamen enthalten; sie verlassen das Gerät nur, wenn der Nutzer sie teilt oder `?debug=1` benutzt.
+
+## E11: Löschen am iPad über einen Kurzbefehl
+
+**Kontext.** Safari gibt Webseiten kein Schreibrecht auf Dateien.
+
+**Entscheidung.** Die App übergibt die Pfade der vorgemerkten Comics über das Teilen-Menü an einen Kurzbefehl. Eine `shortcuts://`-Adresse wurde verworfen, weil sie die App „Kurzbefehle“ öffnet.
+
+**Folgen.** Aus dem Teilen-Menü kann der Kurzbefehl nicht nachfragen, der Ordner muss fest eingestellt sein. Die App erfährt das Ergebnis nicht. Die Datei muss auf einem Mac signiert werden.
