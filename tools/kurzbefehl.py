@@ -24,7 +24,7 @@ actions = [
 workflow = {
     'WFWorkflowClientVersion': '900', 'WFWorkflowMinimumClientVersion': 900, 'WFWorkflowMinimumClientVersionString': '900',
     'WFWorkflowIcon': {'WFWorkflowIconStartColor': 4282601983, 'WFWorkflowIconGlyphNumber': 59511},
-    'WFWorkflowTypes': [], 'WFWorkflowInputContentItemClasses': ['WFStringContentItem'], 'WFWorkflowOutputContentItemClasses': [],
+    'WFWorkflowTypes': ['ActionExtension'],   # „Im Teilen-Menü anzeigen“ 'WFWorkflowInputContentItemClasses': ['WFStringContentItem'], 'WFWorkflowOutputContentItemClasses': [],
     'WFWorkflowHasShortcutInputVariables': True, 'WFWorkflowHasOutputFallback': False,
     'WFWorkflowImportQuestions': [],
     'WFWorkflowActions': actions,

@@ -1,5 +1,11 @@
 # Änderungen
 
+## 1.0.48 RC (2026-12-23)
+
+- iPad: Die Filterleiste verdeckt Titel und Suche nicht mehr
+- iPad und iPhone: „Mit Kurzbefehl löschen“ geht über das Teilen-Menü, die App bleibt dabei offen
+- Anleitung zum Installieren des Kurzbefehls ergänzt (Endung „.html“ entfernen, „Im Teilen-Menü anzeigen“)
+
 ## 1.0.47 RC (2026-12-23)
 
 - „Gelesen“ ist jetzt ein Verlauf nach Datum; Antippen klappt 12 Seiten auf, eine Seite antippen liest ab dort, ohne den Lesestand zu ändern; „Nochmal lesen“ beginnt von vorn

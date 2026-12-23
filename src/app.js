@@ -1341,12 +1341,20 @@ function folderPath(c) {
   const root = localStorage.getItem('cr.folder');          // ohne Unterordner steht im Datensatz der Ordner selbst
   return c.folder && c.folder !== root ? `${c.folder.split(' › ').join('/')}/${c.name}` : c.name;
 }
-const shortcutUrl = list => `shortcuts://run-shortcut?name=${encodeURIComponent(SHORTCUT)}&input=text&text=${encodeURIComponent(list.map(folderPath).join('\n'))}`;
+// Über das Teilen-Menü läuft der Kurzbefehl, ohne die App zu verlassen (eine shortcuts://-Adresse öffnet „Kurzbefehle“).
+async function shareToShortcut(list) {                        // synchron aus einem Tippen starten (Teilen braucht eine Geste)
+  try { await navigator.share({ text: list.map(folderPath).join('\n') }); }
+  catch (e) {
+    if (e && e.name === 'AbortError') return;
+    dlog(`Teilen ging nicht: ${(e && e.message) || e}`, 'warn');
+    toast('Teilen ging nicht. Nutze „Liste kopieren“.', { error: true });
+  }
+}
 
 // Die Datei ist auf einem Mac signiert (tools/kurzbefehl.py), sonst nimmt iPadOS sie nicht an.
 const shortcutInstall = () => [
   el('a', { class: 'btn with-icon', href: 'kurzbefehl/comics-loeschen.shortcut', download: `${SHORTCUT}.shortcut` }, icon('download'), 'Kurzbefehl installieren'),
-  el('p', { class: 'muted small' }, 'Installieren nur einmal: die geladene Datei öffnen und „Kurzbefehl hinzufügen“ antippen. Beim Löschen fragt er zuerst nach dem Ordner, wähle deinen Comic-Ordner. Probiere ihn zuerst mit der Kopie eines Comics.'),
+  el('p', { class: 'muted small' }, 'Installieren nur einmal: die geladene Datei öffnen (endet sie auf „.html“, erst in der Dateien-App diese Endung löschen), „Kurzbefehl hinzufügen“ antippen und in seinen Details (ⓘ) „Im Teilen-Menü anzeigen“ einschalten. Beim Löschen fragt er zuerst nach dem Ordner, wähle deinen Comic-Ordner. Probiere ihn zuerst mit der Kopie eines Comics.'),
 ];
 
 function openTrash() {
@@ -1357,7 +1365,8 @@ function openTrash() {
     el('p', { class: 'muted small' }, list.length
       ? `Die App darf hier keine Dateien löschen. Lösche sie ${APPLE ? 'mit dem Kurzbefehl oder ' : ''}${where} und wähle dann den Ordner erneut: Was dort fehlt, verschwindet auch aus der Bibliothek.`
       : 'Nichts vorgemerkt.'),
-    APPLE && list.length ? el('a', { class: 'btn primary with-icon', href: shortcutUrl(list) }, icon('trash-2'), 'Mit Kurzbefehl löschen') : null,
+    APPLE && list.length && navigator.share ? el('button', { class: 'btn primary with-icon', type: 'button', onclick: () => shareToShortcut(list) }, icon('trash-2'), 'Mit Kurzbefehl löschen') : null,
+    APPLE && list.length && navigator.share ? el('p', { class: 'muted small' }, `Im Teilen-Menü „${SHORTCUT}“ wählen.`) : null,
     ...(APPLE && list.length ? shortcutInstall() : []),
     list.length ? el('div', { class: 'chapters' }, ...list.map(c => el('div', { class: 'removed-row' },
       el('span', { class: 'removed-text' }, el('strong', {}, c.name), el('span', { class: 'muted small' }, c.folder || localStorage.getItem('cr.folder') || '')),
@@ -1468,7 +1477,7 @@ function openHelp() {
         ['Einzelnes Comic:', '„⋯“ unter dem Cover oder lang drücken: gelesen/ungelesen, wieder bei Seite 1, Serie ändern, entfernen.'],
         ['Entfernen:', 'die Datei bleibt unverändert. Direkt danach „Rückgängig“, später Mehr → „Entfernte Comics“. Entfernte bleiben auch beim nächsten Verbinden draußen.'],
         CAN_REMEMBER ? ['Datei löschen:', '„⋯“ → „Datei löschen …“ oder in der Auswahl. Die Datei ist dann endgültig weg, ohne Papierkorb. Der Browser fragt nach dem Schreibrecht für den Ordner.']
-          : ['Zum Löschen vormerken:', `die App darf hier keine Dateien löschen. „⋯“ → „Zum Löschen vormerken“, die Liste steht unter Mehr.${APPLE ? ' Dort startet „Mit Kurzbefehl löschen“ einen Kurzbefehl, den du dort einmal installierst. Oder lösche' : ' Lösche'} die Dateien ${APPLE ? 'in der Dateien-App' : 'im Dateimanager'} und wähle den Ordner erneut: Was fehlt, verschwindet aus der Bibliothek.`]),
+          : ['Zum Löschen vormerken:', `die App darf hier keine Dateien löschen. „⋯“ → „Zum Löschen vormerken“, die Liste steht unter Mehr.${APPLE ? ' Dort gibt „Mit Kurzbefehl löschen“ die Liste über das Teilen-Menü an einen Kurzbefehl, den du einmal installierst. Oder lösche' : ' Lösche'} die Dateien ${APPLE ? 'in der Dateien-App' : 'im Dateimanager'} und wähle den Ordner erneut: Was fehlt, verschwindet aus der Bibliothek.`]),
       part('Serien und Gruppen',
         ['Automatisch:', 'Bei „Gruppieren nach Serie“ fasst die App Schreibvarianten („Event Horizon - Inferno“ und „Event Horizon: Inferno“), Zusätze wie „Part Two“ und einzelne Tippfehler selbst zusammen.'],
         ['Von Hand:', '„Serie“ in der Auswahl (eine ganze Serie zuerst mit „Alle wählen“) oder „Serie ändern“ im Menü eines Comics. Einen vorhandenen Namen wählen führt Serien zusammen, „Automatisch“ hebt die Zuweisung auf.'],

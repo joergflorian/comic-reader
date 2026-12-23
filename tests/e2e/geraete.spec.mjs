@@ -139,6 +139,9 @@ test('Statusleiste: keine Lücke unter der Suche, Zeile 2 bleibt beim Scrollen d
   const search = await page.locator('#search').boundingBox();
   const filters = await page.locator('#filters').boundingBox();
   expect(filters.y - search.y - search.height).toBeLessThan(20);
+  // Zeile 2 darf die Kopfzeile nicht einmal mit ihrem Rand überdecken: am echten iPad lag sie sonst über Titel und Suche
+  expect((await page.locator('#top').boundingBox()).y).toBeGreaterThanOrEqual(search.y + search.height);
+  expect(search.y).toBeGreaterThanOrEqual(59);
   await page.evaluate(() => scrollTo(0, 400));
   await expect.poll(async () => (await page.locator('#filters').boundingBox()).y).toBeGreaterThanOrEqual(59);
   expect((await page.locator('#filters').boundingBox()).y).toBeLessThan(80);

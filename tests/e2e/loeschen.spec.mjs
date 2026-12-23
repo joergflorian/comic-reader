@@ -5,6 +5,8 @@ import { test, expect, library, comicFile, card } from './app.mjs';
 const NAMES = ['Alpha 01.cbz', 'Alpha 02.cbz', 'Beta.cbz'];
 const menu = (page, title) => card(page, title).getByRole('button', { name: `${title}: Menü` }).click();
 const more = page => page.getByRole('button', { name: 'Mehr', exact: true }).click();
+// Ersatz für das Teilen-Menü: merkt sich, was die App teilen wollte
+const fakeShare = page => page.addInitScript(() => { navigator.share = data => { window.shared = data; return Promise.resolve(); }; });
 
 /** Am PC: Ordner „Comics“ im privaten Speicher des Browsers, mit echtem Zugriff und ohne Dialog. */
 async function connectFolder(page) {
@@ -65,6 +67,8 @@ test('PC: mehrere Dateien aus der Auswahl löschen; Comics von außerhalb des Or
 
 test('Ohne Schreibrecht: vormerken, Liste unter „Mehr“, nach dem Löschen verschwindet das Comic', async ({ page }, info) => {
   test.skip(info.project.name === 'windows', 'am PC löscht die App selbst');
+  await fakeShare(page);
+  await page.reload();
   const dir = info.outputPath('Comics');
   mkdirSync(dir, { recursive: true });
   for (const [i, name] of NAMES.entries()) writeFileSync(`${dir}/${name}`, (await comicFile(name, { pages: 6 + i })).buffer);
@@ -80,18 +84,16 @@ test('Ohne Schreibrecht: vormerken, Liste unter „Mehr“, nach dem Löschen ve
   await page.getByRole('menuitem', { name: /Zum Löschen vorgemerkt/ }).click();
   const sheet = page.getByRole('dialog', { name: 'Zum Löschen vorgemerkt' });
   await expect(sheet).toContainText('Beta.cbz');
-  const link = sheet.getByRole('link', { name: 'Mit Kurzbefehl löschen' });
+  const run = sheet.getByRole('button', { name: 'Mit Kurzbefehl löschen' });
   if (['ipad-quer', 'iphone'].includes(info.project.name)) {                // Kurzbefehle gibt es nur bei Apple
-    const url = new URL(await link.getAttribute('href'));
-    expect(url.protocol).toBe('shortcuts:');
-    expect(url.searchParams.get('name')).toBe('Comic-Papierkorb');
-    expect(url.searchParams.get('text')).toBe('Beta.cbz');
+    await run.click();
+    expect(await page.evaluate(() => window.shared)).toEqual({ text: 'Beta.cbz' });
     const install = sheet.getByRole('link', { name: 'Kurzbefehl installieren' });
     await expect(install).toHaveAttribute('download', 'Comic-Papierkorb.shortcut');
     const file = await page.request.get(await install.getAttribute('href'));
     expect(file.status()).toBe(200);
     expect((await file.body()).subarray(0, 4).toString()).toBe('AEA1');        // signiert, sonst lehnt iPadOS ihn ab
-  } else await expect(link).toHaveCount(0);
+  } else await expect(run).toHaveCount(0);
   await sheet.getByRole('button', { name: 'Fertig' }).click();
 
   await chooseFolder();                                                     // Datei noch da: die Vormerkung bleibt
@@ -117,6 +119,8 @@ test('Ohne Schreibrecht: Auswahl vormerken und zurücknehmen', async ({ page }, 
 
 test('Kurzbefehl bekommt den Pfad im Comic-Ordner, auch aus Unterordnern und ohne Verbindung', async ({ page }, info) => {
   test.skip(!['ipad-quer', 'iphone'].includes(info.project.name), 'nur Apple');
+  await fakeShare(page);
+  await page.reload();
   const dir = info.outputPath('Comics');
   mkdirSync(`${dir}/Serie A`, { recursive: true });
   writeFileSync(`${dir}/Serie A/Alpha 01.cbz`, (await comicFile('Alpha 01.cbz', { pages: 6 })).buffer);
@@ -128,7 +132,8 @@ test('Kurzbefehl bekommt den Pfad im Comic-Ordner, auch aus Unterordnern und ohn
   const text = async () => {
     await more(page);
     await page.getByRole('menuitem', { name: /Zum Löschen vorgemerkt/ }).click();
-    return new URL(await page.getByRole('link', { name: 'Mit Kurzbefehl löschen' }).getAttribute('href')).searchParams.get('text');
+    await page.getByRole('button', { name: 'Mit Kurzbefehl löschen' }).click();
+    return page.evaluate(() => window.shared.text);
   };
   expect(await text()).toBe('Serie A/Alpha 01.cbz');
   await page.reload();
