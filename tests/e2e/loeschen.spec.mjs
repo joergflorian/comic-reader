@@ -89,6 +89,8 @@ test('Ohne Schreibrecht: vormerken, Liste unter „Mehr“, nach dem Löschen ve
     await run.click();
     expect(await page.evaluate(() => window.shared)).toEqual({ text: 'Beta.cbz' });
     const install = sheet.getByRole('link', { name: 'Kurzbefehl installieren' });
+    await expect(install).toBeHidden();                                       // erst beim Aufklappen: man braucht es einmal
+    await sheet.getByRole('button', { name: 'Kurzbefehl einrichten' }).click();
     await expect(install).toHaveAttribute('download', 'Comic-Papierkorb.shortcut');
     const file = await page.request.get(await install.getAttribute('href'));
     expect(file.status()).toBe(200);

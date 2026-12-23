@@ -197,7 +197,7 @@ function openSheet(title, ...nodes) {
   sh.classList.toggle('tall', TALL_SHEETS.has(title));
   const body = sh.querySelector('.sheet-body');
   body.replaceChildren(
-    el('div', { class: 'sheet-head' }, el('h2', {}, title), el('button', { class: 'btn', type: 'button', onclick: closeSheet }, CANCEL_SHEETS.has(title) ? 'Abbrechen' : 'Fertig')),
+    el('div', { class: 'sheet-head' }, el('h2', {}, title), el('button', { class: 'btn', type: 'button', onclick: closeSheet }, CANCEL_SHEETS.has(title) || title.endsWith(' entfernen?') ? 'Abbrechen' : 'Fertig')),
     ...nodes.filter(Boolean));
   body.setAttribute('role', 'dialog');
   body.setAttribute('aria-modal', 'true');
@@ -1360,33 +1360,49 @@ async function shareToShortcut(list) {                        // synchron aus ei
   }
 }
 
+/** Zugeklappter Abschnitt wie in der Hilfe, für alles, was man nur selten braucht. */
+function fold(title, ...nodes) {
+  const body = el('div', { hidden: '' }, ...nodes);
+  const head = el('button', { type: 'button', 'aria-expanded': 'false', onclick: () => {
+    body.hidden = !body.hidden;
+    head.setAttribute('aria-expanded', String(!body.hidden));
+    head.lastChild.replaceWith(icon(body.hidden ? 'chevron-right' : 'chevron-down'));
+  } }, el('span', {}, title), icon('chevron-right'));
+  return el('section', { class: 'help-part fold' }, el('h3', {}, head), body);
+}
+
 // Die Datei ist auf einem Mac signiert (tools/kurzbefehl.py), sonst nimmt iPadOS sie nicht an.
-const shortcutInstall = () => [
+const shortcutSetup = () => fold('Kurzbefehl einrichten (nur einmal)',
   el('a', { class: 'btn with-icon', href: 'kurzbefehl/comics-loeschen.shortcut', download: `${SHORTCUT}.shortcut` }, icon('download'), 'Kurzbefehl installieren'),
-  el('p', { class: 'muted small' }, 'Installieren nur einmal: die geladene Datei öffnen (endet sie auf „.html“, erst in der Dateien-App diese Endung löschen) und „Kurzbefehl hinzufügen“ antippen. Dann im Kurzbefehl den Schritt „Ordner auswählen“ entfernen, bei „Datei aus …“ deinen Comic-Ordner wählen und unter ⓘ „Im Teilen-Menü anzeigen“ einschalten. Bricht er beim Löschen mit einer Meldung ab, erlaube in den Einstellungen unter „Kurzbefehle › Erweitert“ das Löschen ohne Bestätigung (gilt für alle Kurzbefehle). Probiere ihn zuerst mit der Kopie eines Comics.'),
-];
+  el('ol', {}, ...['Datei öffnen und „Kurzbefehl hinzufügen“ antippen',
+    'Schritt „Ordner auswählen“ entfernen, bei „Datei aus …“ den Comic-Ordner wählen',
+    'Unter ⓘ „Im Teilen-Menü anzeigen“ einschalten',
+    'Mit der Kopie eines Comics probieren'].map(t => el('li', {}, t))),
+  el('p', { class: 'muted small' }, 'Endet die Datei auf „.html“, lösche diese Endung in der Dateien-App. Bricht das Löschen ab: Einstellungen › Kurzbefehle › Erweitert, Löschen ohne Bestätigung erlauben (gilt für alle Kurzbefehle).'));
 
 function openTrash(shared = []) {                            // shared: eben an den Kurzbefehl übergeben
   const list = trashList();
+  if (!list.length) { openSheet('Zum Löschen vorgemerkt', el('p', { class: 'muted small' }, 'Nichts vorgemerkt.')); return; }
   const sent = shared.filter(c => c.trash && comics.includes(c));
+  const shortcut = APPLE && !!navigator.share;
   const where = APPLE ? 'in der Dateien-App' : 'im Dateimanager';
   const text = () => list.map(c => `${c.folder ? c.folder + ' › ' : ''}${c.name}`).join('\n');
+  const byHand = [
+    el('p', { class: 'muted small' }, `${shortcut ? 'Die' : 'Die App darf hier keine Dateien löschen. Die'} Dateien ${where} löschen, dann den Ordner erneut wählen: Was fehlt, verschwindet auch aus der Bibliothek.`),
+    el('button', { class: 'btn with-icon', type: 'button', onclick: async () => {
+      try { await navigator.clipboard.writeText(text()); toast('Liste kopiert.'); } catch { toast('Kopieren ging nicht.', { error: true }); }
+    } }, icon('files'), 'Liste kopieren'),
+  ];
   openSheet('Zum Löschen vorgemerkt',
-    el('p', { class: 'muted small' }, list.length
-      ? `Die App darf hier keine Dateien löschen. Lösche sie ${APPLE ? 'mit dem Kurzbefehl oder ' : ''}${where} und wähle dann den Ordner erneut: Was dort fehlt, verschwindet auch aus der Bibliothek.`
-      : 'Nichts vorgemerkt.'),
+    el('div', { class: 'chapters' }, ...list.map(c => el('div', { class: 'removed-row' },
+      el('span', { class: 'removed-text' }, el('strong', {}, c.name), el('span', { class: 'muted small' }, c.folder || localStorage.getItem('cr.folder') || '')),
+      el('button', { class: 'btn', type: 'button', onclick: async () => { await setTrash([c], false); openTrash(); } }, 'Doch behalten')))),
     // Die App erfährt nicht, ob der Kurzbefehl gelöscht hat: nachfragen statt raten
     sent.length ? el('p', {}, 'Sind die Dateien gelöscht? Die App kann das nicht selbst sehen.') : null,
     sent.length ? el('button', { class: 'btn primary with-icon', type: 'button', onclick: () => confirmDeleted(sent) }, icon('check'), 'Ja, aus der Bibliothek entfernen') : null,
-    APPLE && list.length && navigator.share ? el('button', { class: sent.length ? 'btn with-icon' : 'btn primary with-icon', type: 'button', onclick: () => { shareToShortcut(list); openTrash(list); } }, icon('trash-2'), 'Mit Kurzbefehl löschen') : null,
-    APPLE && list.length && navigator.share ? el('p', { class: 'muted small' }, `Im Teilen-Menü „${SHORTCUT}“ wählen.`) : null,
-    ...(APPLE && list.length ? shortcutInstall() : []),
-    list.length ? el('div', { class: 'chapters' }, ...list.map(c => el('div', { class: 'removed-row' },
-      el('span', { class: 'removed-text' }, el('strong', {}, c.name), el('span', { class: 'muted small' }, c.folder || localStorage.getItem('cr.folder') || '')),
-      el('button', { class: 'btn', type: 'button', onclick: async () => { await setTrash([c], false); openTrash(); } }, 'Doch behalten')))) : null,
-    list.length ? el('button', { class: 'btn with-icon', type: 'button', onclick: async () => {
-      try { await navigator.clipboard.writeText(text()); toast('Liste kopiert.'); } catch { toast('Kopieren ging nicht.', { error: true }); }
-    } }, icon('files'), 'Liste kopieren') : null);
+    shortcut ? el('button', { class: sent.length ? 'btn with-icon' : 'btn primary with-icon', type: 'button', onclick: () => { shareToShortcut(list); openTrash(list); } }, icon('trash-2'), `${comicsN(list.length)} mit Kurzbefehl löschen`) : null,
+    shortcut ? el('p', { class: 'muted small' }, `Im Teilen-Menü „${SHORTCUT}“ wählen.`) : null,
+    ...(shortcut ? [el('div', {}, shortcutSetup(), fold('Ohne Kurzbefehl löschen', ...byHand))] : byHand));
 }
 
 /** Nach dem Wählen des ganzen Ordners: vorgemerkte Comics, deren Datei fehlt, sind gelöscht. */
@@ -1428,7 +1444,14 @@ function openUnlinked() {
         openUnlinked();
         body.scrollTop = at;                                                      // an derselben Stelle weitermachen
       } }, 'Entfernen')))),
-    list.length > 1 ? el('button', { class: 'btn with-icon', type: 'button', onclick: async () => { closeSheet(); await removeComics(list); } }, icon('x'), `Alle ${list.length} entfernen`) : null);
+    list.length > 1 ? el('button', { class: 'btn with-icon', type: 'button', onclick: () => askRemove(list) }, icon('x'), `Alle ${list.length} entfernen`) : null);
+}
+
+function askRemove(list) {                                   // viele auf einmal: erst fragen
+  openSheet(`${comicsN(list.length)} entfernen?`,
+    el('p', {}, 'Nur die Einträge verschwinden aus der Bibliothek. Keine Datei wird gelöscht.'),
+    el('p', { class: 'muted small' }, 'Zurückholen kannst du sie unter „Mehr → Entfernte Comics“.'),
+    el('button', { class: 'btn danger with-icon', type: 'button', onclick: async () => { closeSheet(); await removeComics(list); } }, icon('x'), `${comicsN(list.length)} entfernen`));
 }
 
 // ---------------------------------------------------------------- Entfernte Comics

@@ -1,5 +1,10 @@
 # Änderungen
 
+## 1.0.52 RC (2026-12-24)
+
+- „Zum Löschen vorgemerkt“ ist kürzer: oben die Liste, darunter der Knopf mit der Anzahl; Einrichten und „Ohne Kurzbefehl löschen“ sind zugeklappt
+- „Alle entfernen“ bei den Comics ohne Datei fragt vorher nach
+
 ## 1.0.51 RC (2026-12-24)
 
 - Verlauf: Die Vorschau zeigt, dass sie lädt, hält beim Lesen an, und die drei Punkte stehen neben dem Titel

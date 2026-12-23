@@ -680,6 +680,11 @@ div.group-title { cursor: default; }
 .help-part h3 .icon { width: 20px; height: 20px; color: var(--muted); }
 .help-part ul { padding: 0 0 14px; }
 .help-part ul[hidden] { display: none; }
+/* Zugeklappte Abschnitte in einem Blatt: Überschrift schlicht, damit sie dem Hauptknopf nicht die Schau stiehlt */
+.help-part.fold h3 { color: var(--text); font-weight: 600; }
+.fold > div { display: flex; flex-direction: column; gap: 12px; padding: 0 0 14px; }
+.fold > div[hidden] { display: none; }
+.fold ol { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; }
 .help-log { display: inline-flex; align-items: center; gap: 8px; margin-top: 16px; align-self: flex-start; }
 
 /* Handy, „Winzig“ mit fünf Spalten: einzelne Seriennamen brauchen kleinere Schrift */

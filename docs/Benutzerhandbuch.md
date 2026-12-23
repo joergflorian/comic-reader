@@ -42,7 +42,7 @@ Wichtig zu wissen:
 - **Umbenannte Dateien** erkennt die App an der Dateigröße. Der Lesestand bleibt erhalten. Ist die Zuordnung nicht eindeutig (zwei Dateien mit gleicher Größe), rät die App nicht.
 - Liegt eine Datei nur in iCloud und ist nicht geladen, dauert das erste Öffnen länger. Die App zeigt dann einen Hinweis.
 - Beim Öffnen der Ordnerwahl nennt ein Hinweis den Weg für den Fall, dass lange nichts passiert: iPadOS gibt die Dateien erst weiter, wenn sie bereitstehen. Am besten den ganzen Comic-Ordner in der Dateien-App auf **Geladen behalten** stellen.
-- Haben einzelne Comics keine Datei (gelöscht, verschoben oder nicht mitgewählt), steht oben „10 von 359 Comics haben keine verbundene Datei“. **Welche?** listet sie auf; **Entfernen** nimmt nur den Eintrag aus der Bibliothek.
+- Haben einzelne Comics keine Datei (gelöscht, verschoben oder nicht mitgewählt), steht oben „10 von 359 Comics haben keine verbundene Datei“. **Welche?** listet sie auf; **Entfernen** nimmt nur den Eintrag aus der Bibliothek. **Alle entfernen** fragt vorher nach.
 - Beim Einlesen eines Ordners erscheint nach wenigen Sekunden „*Name* (1,3 GB) wird aus iCloud geladen … 0:42“. Mit **Überspringen** geht es mit der nächsten Datei weiter. Die übersprungene Datei steht unter *Mehr → Nicht lesbare Dateien* und wird beim nächsten Verbinden erneut versucht. **Abbrechen** beendet das Einlesen; was schon gelesen ist, bleibt. Am sichersten: vorher in der Dateien-App den Ordner lange drücken → **Jetzt laden**.
 - Ist in einem Ordner die Datei `comicreader-backup.json` (siehe [Sicherung](#6-sicherung-und-daten)), wird sie beim Verbinden automatisch eingespielt.
 
@@ -113,7 +113,7 @@ Comics antippen oder bei einer Serie **Alle wählen**, dann oben **Als gelesen**
 
 Einmalig einrichten:
 
-1. In der Liste **Kurzbefehl installieren**, die geladene Datei öffnen und **Kurzbefehl hinzufügen**. Endet der Name auf `.html`, in der Dateien-App zuerst diese Endung löschen.
+1. In der Liste **Kurzbefehl einrichten** aufklappen, **Kurzbefehl installieren** tippen, die geladene Datei öffnen und **Kurzbefehl hinzufügen**. Endet der Name auf `.html`, in der Dateien-App zuerst diese Endung löschen.
 2. Im Kurzbefehl den Schritt **Ordner auswählen** entfernen und bei **Datei aus …** den Comic-Ordner wählen. Aus dem Teilen-Menü kann der Kurzbefehl nicht nachfragen.
 3. Unter **ⓘ** **Im Teilen-Menü anzeigen** einschalten.
 4. Bricht das Löschen mit einer Meldung ab: in den Einstellungen unter **Kurzbefehle › Erweitert** das Löschen ohne Bestätigung erlauben. Das gilt dann für alle Kurzbefehle.

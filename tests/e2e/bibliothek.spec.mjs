@@ -145,3 +145,20 @@ test('iPad: Beim Öffnen der Ordnerwahl steht der Hinweis auf iCloud, Abbrechen 
   await page.locator('#folderPicker').dispatchEvent('change');                  // leerer Ordner: keine Dateien
   await expect(page.locator('#toast')).toBeHidden();
 });
+
+test('„Alle entfernen“ fragt nach: Abbrechen behält, Bestätigen entfernt', async ({ page }) => {
+  await library(page, ['Alpha 01.cbz', 'Alpha 02.cbz', 'Beta.cbz', 'Gamma.cbz']);
+  await page.reload();
+  await expect(page.locator('#infobar')).toContainText('Ordner nicht verbunden');
+  await pickFiles(page, [await comicFile('Alpha 01.cbz', { pages: 6 }), await comicFile('Alpha 02.cbz', { pages: 7 })]);
+  const open = () => page.getByRole('button', { name: 'Welche?' }).click();
+  await open();
+  await page.getByRole('button', { name: 'Alle 2 entfernen' }).click();
+  const ask = page.getByRole('dialog', { name: '2 Comics entfernen?' });
+  await ask.getByRole('button', { name: 'Abbrechen' }).click();
+  await expect(page.locator('.card')).toHaveCount(4);
+  await open();
+  await page.getByRole('button', { name: 'Alle 2 entfernen' }).click();
+  await ask.getByRole('button', { name: '2 Comics entfernen' }).click();
+  await expect(page.locator('.card')).toHaveCount(2);
+});
