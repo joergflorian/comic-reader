@@ -98,3 +98,36 @@ test('Sicherung: nach dem Neuladen gilt sie nicht fälschlich als veraltet', asy
   await expect(page.locator('.card')).toHaveCount(2);
   await expect(page.locator('#settingsBtn')).not.toHaveClass(/dot/);
 });
+
+test('Teilweise verbunden: „Welche?“ listet die Comics ohne Datei und entfernt sie', async ({ page }) => {
+  await library(page);
+  await page.reload();
+  const bar = page.locator('#infobar');
+  await expect(bar).toContainText('Ordner nicht verbunden');
+  await expect(bar.getByRole('button', { name: 'Welche?' })).toHaveCount(0);       // nichts verbunden: es wären alle
+  await pickFiles(page, [await comicFile('Alpha 01.cbz', { pages: 6 }), await comicFile('Beta.cbz', { pages: 8 })]);
+  await expect(bar).toContainText('1 von 3 Comics hat keine verbundene Datei');
+  await bar.getByRole('button', { name: 'Welche?' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Comics ohne Datei' });
+  await expect(sheet).toContainText('Alpha 02.cbz');
+  await expect(sheet).not.toContainText('Beta.cbz');
+  await sheet.getByRole('button', { name: 'Entfernen', exact: true }).click();
+  await expect(sheet).toBeHidden();                                              // die letzte entfernt: Blatt zu
+  await expect(bar.getByRole('button', { name: 'Welche?' })).toHaveCount(0);
+  await expect(page.locator('.card')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Rückgängig' }).click();
+  await expect(page.locator('.card')).toHaveCount(3);
+});
+
+test('Lange Listen im Blatt werden nicht abgeschnitten', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  const names = Array.from({ length: 12 }, (_, i) => `Band ${String(i + 1).padStart(2, '0')}.cbz`);
+  await library(page, names);
+  await page.reload();
+  await expect(page.locator('#infobar')).toContainText('Ordner nicht verbunden');
+  await pickFiles(page, [await comicFile(names[0], { pages: 6 }), await comicFile(names[1], { pages: 7 })]);
+  await page.getByRole('button', { name: 'Welche?' }).click();
+  const list = page.getByRole('dialog', { name: 'Comics ohne Datei' }).locator('.chapters');
+  expect(await list.evaluate(e => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1);   // das Blatt scrollt, nicht die Liste
+});
+

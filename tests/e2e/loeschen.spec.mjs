@@ -139,3 +139,25 @@ test('Kurzbefehl bekommt den Pfad im Comic-Ordner, auch aus Unterordnern und ohn
   await page.reload();
   expect(await text()).toBe('Serie A/Alpha 01.cbz');
 });
+
+test('Nach dem Kurzbefehl: bestätigen nimmt das Comic aus der Bibliothek, „Rückgängig“ holt es zurück', async ({ page }, info) => {
+  test.skip(!['ipad-quer', 'iphone'].includes(info.project.name), 'nur Apple');
+  await fakeShare(page);
+  await page.reload();
+  await library(page);
+  await menu(page, 'Beta');
+  await page.getByRole('menuitem', { name: 'Zum Löschen vormerken' }).click();
+  await more(page);
+  await page.getByRole('menuitem', { name: /Zum Löschen vorgemerkt/ }).click();
+  const sheet = page.getByRole('dialog', { name: 'Zum Löschen vorgemerkt' });
+  const yes = sheet.getByRole('button', { name: 'Ja, aus der Bibliothek entfernen' });
+  await expect(yes).toHaveCount(0);                                         // erst nach dem Übergeben
+  await sheet.getByRole('button', { name: 'Mit Kurzbefehl löschen' }).click();
+  await yes.click();
+  await expect(sheet).toBeHidden();
+  await expect(page.locator('.card')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Rückgängig' }).click();
+  await expect(page.locator('.card')).toHaveCount(3);
+  await expect(card(page, 'Beta').getByRole('img', { name: 'Zum Löschen vorgemerkt' })).toBeVisible();
+});
+

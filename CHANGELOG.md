@@ -1,5 +1,12 @@
 # Änderungen
 
+## 1.0.49 RC (2026-12-23)
+
+- Hinweiszeile: „Welche?“ listet die Comics ohne Datei; einzeln oder alle aus der Bibliothek entfernen
+- iPad und iPhone: Nach „Mit Kurzbefehl löschen“ entfernt „Ja, aus der Bibliothek entfernen“ die gelöschten Comics, mit „Rückgängig“
+- Lange Listen (etwa „Entfernte Comics“) werden nicht mehr abgeschnitten
+- Anleitung zum Kurzbefehl berichtigt: Ordner einmal fest einstellen, da aus dem Teilen-Menü keine Rückfragen möglich sind
+
 ## 1.0.48 RC (2026-12-23)
 
 - iPad: Die Filterleiste verdeckt Titel und Suche nicht mehr

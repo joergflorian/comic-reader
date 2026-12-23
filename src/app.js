@@ -792,8 +792,9 @@ function renderInfobar() {
     const folder = localStorage.getItem('cr.folder');
     const text = !FOLDER_PICK ? `${unlinked} Comics sind nicht verbunden.`
       : !linked ? `Ordner nicht verbunden${folder ? `: „${folder}“` : ''}.`
-      : `Ordner nicht verbunden. ${linked} von ${total} Comics sind gerade lesbar.`;
+      : `${unlinked} von ${total} Comics ${unlinked === 1 ? 'hat' : 'haben'} keine verbundene Datei.`;
     row = el('div', { class: 'ib-row connect' }, icon('folder-check'), el('span', { class: 'txt' }, text),
+      linked ? el('button', { class: 'btn small quiet', type: 'button', onclick: openUnlinked }, 'Welche?') : null,
       el('button', { class: 'btn small', type: 'button', onclick: () => connect('Infoleiste: verbinden') },   // synchron aus dem Tippen
         FOLDER_PICK ? 'Ordner verbinden' : 'Dateien verbinden'));
   } else if (backupNotice(due)) {
@@ -1354,18 +1355,22 @@ async function shareToShortcut(list) {                        // synchron aus ei
 // Die Datei ist auf einem Mac signiert (tools/kurzbefehl.py), sonst nimmt iPadOS sie nicht an.
 const shortcutInstall = () => [
   el('a', { class: 'btn with-icon', href: 'kurzbefehl/comics-loeschen.shortcut', download: `${SHORTCUT}.shortcut` }, icon('download'), 'Kurzbefehl installieren'),
-  el('p', { class: 'muted small' }, 'Installieren nur einmal: die geladene Datei öffnen (endet sie auf „.html“, erst in der Dateien-App diese Endung löschen), „Kurzbefehl hinzufügen“ antippen und in seinen Details (ⓘ) „Im Teilen-Menü anzeigen“ einschalten. Beim Löschen fragt er zuerst nach dem Ordner, wähle deinen Comic-Ordner. Probiere ihn zuerst mit der Kopie eines Comics.'),
+  el('p', { class: 'muted small' }, 'Installieren nur einmal: die geladene Datei öffnen (endet sie auf „.html“, erst in der Dateien-App diese Endung löschen) und „Kurzbefehl hinzufügen“ antippen. Dann im Kurzbefehl den Schritt „Ordner auswählen“ entfernen, bei „Datei aus …“ deinen Comic-Ordner wählen und unter ⓘ „Im Teilen-Menü anzeigen“ einschalten. Bricht er beim Löschen mit einer Meldung ab, erlaube in den Einstellungen unter „Kurzbefehle › Erweitert“ das Löschen ohne Bestätigung (gilt für alle Kurzbefehle). Probiere ihn zuerst mit der Kopie eines Comics.'),
 ];
 
-function openTrash() {
+function openTrash(shared = []) {                            // shared: eben an den Kurzbefehl übergeben
   const list = trashList();
+  const sent = shared.filter(c => c.trash && comics.includes(c));
   const where = APPLE ? 'in der Dateien-App' : 'im Dateimanager';
   const text = () => list.map(c => `${c.folder ? c.folder + ' › ' : ''}${c.name}`).join('\n');
   openSheet('Zum Löschen vorgemerkt',
     el('p', { class: 'muted small' }, list.length
       ? `Die App darf hier keine Dateien löschen. Lösche sie ${APPLE ? 'mit dem Kurzbefehl oder ' : ''}${where} und wähle dann den Ordner erneut: Was dort fehlt, verschwindet auch aus der Bibliothek.`
       : 'Nichts vorgemerkt.'),
-    APPLE && list.length && navigator.share ? el('button', { class: 'btn primary with-icon', type: 'button', onclick: () => shareToShortcut(list) }, icon('trash-2'), 'Mit Kurzbefehl löschen') : null,
+    // Die App erfährt nicht, ob der Kurzbefehl gelöscht hat: nachfragen statt raten
+    sent.length ? el('p', {}, 'Sind die Dateien gelöscht? Die App kann das nicht selbst sehen.') : null,
+    sent.length ? el('button', { class: 'btn primary with-icon', type: 'button', onclick: () => confirmDeleted(sent) }, icon('check'), 'Ja, aus der Bibliothek entfernen') : null,
+    APPLE && list.length && navigator.share ? el('button', { class: sent.length ? 'btn with-icon' : 'btn primary with-icon', type: 'button', onclick: () => { shareToShortcut(list); openTrash(list); } }, icon('trash-2'), 'Mit Kurzbefehl löschen') : null,
     APPLE && list.length && navigator.share ? el('p', { class: 'muted small' }, `Im Teilen-Menü „${SHORTCUT}“ wählen.`) : null,
     ...(APPLE && list.length ? shortcutInstall() : []),
     list.length ? el('div', { class: 'chapters' }, ...list.map(c => el('div', { class: 'removed-row' },
@@ -1379,11 +1384,37 @@ function openTrash() {
 /** Nach dem Wählen des ganzen Ordners: vorgemerkte Comics, deren Datei fehlt, sind gelöscht. */
 async function dropDeleted(pickedKeys) {
   const gone = comics.filter(c => c.trash && !pickedKeys.has(c.key));
-  if (!gone.length) return 0;
-  for (const c of gone) { handles.delete(c.key); await deleteComic(c.key).catch(dbFail); dlog(`Vorgemerkt und gelöscht: ${c.name}`); }
-  const keys = new Set(gone.map(c => c.key));
-  comics = comics.filter(c => !keys.has(c.key));
+  if (gone.length) await forget(gone);
   return gone.length;
+}
+
+/** Comics, deren Datei gelöscht ist, aus der Bibliothek nehmen (nicht in die Liste „Entfernte“). */
+async function forget(list) {
+  for (const c of list) { handles.delete(c.key); await deleteComic(c.key).catch(dbFail); dlog(`Vorgemerkt und gelöscht: ${c.name}`); }
+  const keys = new Set(list.map(c => c.key));
+  comics = comics.filter(c => !keys.has(c.key));
+}
+
+async function confirmDeleted(list) {
+  await forget(list);
+  closeSheet();
+  render();
+  toast(list.length === 1 ? `„${shortTitle(list[0].title)}“ aus der Bibliothek entfernt` : `${comicsN(list.length)} aus der Bibliothek entfernt`,
+    { action: { icon: 'undo-2', label: 'Rückgängig', run: () => restoreComics(list).then(fillRestored) } });
+}
+
+// Einige Comics haben eine Datei, andere nicht: gelöscht, verschoben oder nicht mitgewählt
+function openUnlinked() {
+  const list = comics.filter(c => !handles.has(c.key)).sort((a, b) => collator.compare(`${a.folder || ''}/${a.name}`, `${b.folder || ''}/${b.name}`));
+  openSheet('Comics ohne Datei',
+    el('p', { class: 'muted small' }, 'Für diese Comics hat die App keine Datei. „Entfernen“ nimmt nur den Eintrag aus der Bibliothek, keine Datei. Zurückholen geht unter „Mehr → Entfernte Comics“.'),
+    el('div', { class: 'chapters' }, ...list.map(c => el('div', { class: 'removed-row' },
+      el('span', { class: 'removed-text' }, el('strong', {}, c.name), el('span', { class: 'muted small' }, c.folder || localStorage.getItem('cr.folder') || '')),
+      el('button', { class: 'btn', type: 'button', onclick: async () => {
+        await removeComics([c]);
+        if (comics.some(x => !handles.has(x.key))) openUnlinked(); else closeSheet();   // leeres Blatt läge am iPhone unter der Meldung
+      } }, 'Entfernen')))),
+    list.length > 1 ? el('button', { class: 'btn with-icon', type: 'button', onclick: async () => { closeSheet(); await removeComics(list); } }, icon('x'), `Alle ${list.length} entfernen`) : null);
 }
 
 // ---------------------------------------------------------------- Entfernte Comics

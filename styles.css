@@ -365,6 +365,7 @@ html.reading, html.reading body { background: #000; }
 .seg-btn[aria-pressed=true] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
 .chapters { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
 .chapters:empty { display: none; }
+.lib-sheet .chapters { flex: none; }   /* sonst drückt das Blatt lange Listen zusammen und schneidet sie ab */
 .chapters.sugg { flex: none; max-height: 34vh; overflow-y: auto; }   /* viele Serien: die Liste scrollt, „Zuweisen“ bleibt in Sicht */
 .chapter { display: flex; justify-content: space-between; gap: 12px; min-height: 44px; padding: 10px 14px; border: 0; background: var(--surface-2); text-align: left; cursor: pointer; }
 .chapter + .chapter { border-top: 1px solid var(--line); }
@@ -706,6 +707,7 @@ div.group-title { cursor: default; }
 .ib-row.connect { justify-content: flex-start; flex-wrap: wrap; }
 .ib-row.connect .txt { flex: 0 1 auto; font-size: 16px; }
 .ib-row.connect .btn.small { min-height: 44px; padding: 0 22px; font-size: 16px; font-weight: 700; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.ib-row.connect .btn.small.quiet { background: var(--surface-2); color: var(--text); border-color: var(--line); }
 /* Hilfe: kurze Zeilen, volle Schriftfarbe */
 .help-part ul { max-width: 68ch; }
 .help-part li { color: var(--text); }
